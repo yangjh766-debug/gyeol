@@ -1,0 +1,21 @@
+# 결 서버 설정. 맥에서는 이 설정 그대로 로컬에서 돌고, Cloudflare에 올릴 때는 아래 두 줄(database_id, TOKEN)만 바꾼다.
+name = "jachwi"
+main = "server/worker.ts"
+compatibility_date = "2026-06-01"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "jachwi"
+database_id = "00000000-0000-0000-0000-000000000000" # 배포할 때 `wrangler d1 create jachwi`가 알려 주는 값으로 바꾼다
+
+[[r2_buckets]]
+binding = "BLOBS"
+bucket_name = "jachwi-photos"
+
+[vars]
+TOKEN = "dev" # 배포할 때는 `wrangler secret put TOKEN`으로 긴 암호를 넣고 이 줄을 지운다
+BRIDGE = "http://127.0.0.1:8790" # 맥에서 Claude Code를 불러 주는 다리(도구/클로드다리.mjs). 배포한 서버에서는 닿지 않아 요청이 대기로 남는다

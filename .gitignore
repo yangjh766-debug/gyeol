@@ -1,0 +1,14 @@
+# 내 기록과 실행 흔적은 올리지 않는다
+백업/
+결 샘플.html
+.DS_Store
+.dev.vars
+**/.data*
+**/.run
+**/.bridge
+**/node_modules
+**/dist
+**/dist-sample
+**/.wrangler
+앱/시험/화면캡처
+앱/시험/문구제안.json

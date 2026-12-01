@@ -1,0 +1,25 @@
+// 전체 시험을 한 번에 돌린다. 내 기록이 든 서버(8787)는 건드리지 않고, 시험용 서버를 따로 띄웠다가 끝나면 지운다.
+import { spawn, spawnSync } from 'node:child_process';
+import { rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url)), app = join(here, '..'), PORT = 8799, URL = `http://127.0.0.1:${PORT}/`, DATA = join(app, '.data-test');
+const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: app, stdio: 'inherit', env: { ...process.env, JACHWI_URL: URL, ...env } }).status === 0;
+rmSync(DATA, { recursive: true, force: true });
+let ok = run('npx', ['tsc', '--noEmit']) && run('npx', ['vitest', 'run']) && run('npx', ['vite', 'build']);
+if (ok) {
+  const server = spawn('npx', ['wrangler', 'dev', '--ip', '127.0.0.1', '--port', String(PORT), '--persist-to', DATA], { cwd: app, stdio: 'ignore' });
+  try {
+    let up = false;
+    for (let i = 0; i < 40 && !up; i++) { await new Promise(r => setTimeout(r, 1000)); up = await fetch(URL + 'api/ping', { headers: { Authorization: 'Bearer dev' } }).then(r => r.ok, () => false); }
+    if (!up) throw new Error('시험용 서버가 뜨지 않았습니다');
+    for (const f of ['화면.cjs', '내보내기.mjs', '맞추기.cjs', '백업.mjs', '만건.cjs', '클로드창구.mjs', '업무.mjs', '단축어.mjs']) { console.log(`\n=== ${f} ===`); if (!run('node', [join(here, f)])) ok = false; }
+  } catch (e) { console.error(e.message); ok = false; }
+  server.kill('SIGTERM');
+  await new Promise(r => setTimeout(r, 800));
+  rmSync(DATA, { recursive: true, force: true });
+}
+spawnSync('node', [join(app, '도구', '문구검토.mjs')], { stdio: 'inherit' }); // 코덱스가 검토하지 않은 화면 문구가 있으면 알려 준다
+console.log(ok ? '\n전체 시험 통과' : '\n실패한 시험이 있습니다');
+process.exit(ok ? 0 : 1);

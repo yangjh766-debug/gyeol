@@ -1,0 +1,11 @@
+{
+  "name": "결",
+  "short_name": "결",
+  "lang": "ko",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ebe5d9",
+  "theme_color": "#c63f28",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }],
+  "shortcuts": [{ "name": "빠른 입력", "short_name": "빠른 입력", "description": "한 줄로 적는 창을 바로 엽니다", "url": "/?q=", "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }] }]
+}

@@ -1,0 +1,34 @@
+{
+  "name": "jachwi",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "start": "vite build && wrangler dev --ip 127.0.0.1 --port 8787 --persist-to .data",
+    "test": "vitest run",
+    "check": "tsc --noEmit",
+    "test:all": "node 시험/실행.mjs",
+    "obsidian": "node 도구/옵시디언.mjs",
+    "sample": "node 도구/샘플.mjs && node 시험/샘플.cjs",
+    "sample:all": "node 도구/샘플.mjs && node 시험/샘플.cjs --둘러보기",
+    "test:5만": "node 시험/오만건.mjs"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "fake-indexeddb": "^6.2.8",
+    "playwright-core": "^1.65.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.169.1"
+  }
+}
