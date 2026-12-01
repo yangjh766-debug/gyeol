@@ -58,6 +58,8 @@ cat > "$묶음/Contents/Info.plist" <<'EOF'
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 EOF
+# 남에게 줄 앱은 식별자를 다르게 둔다. 같은 식별자의 앱이 한 맥에 둘 있으면 맥이 다시 열 때 엉뚱한 쪽을 열어 다른 폴더의 저장소로 켜진 일이 있었다(2026-12-01)
+[ "$DIST" = 1 ] && /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier kr.gyeol.app" "$묶음/Contents/Info.plist"
 codesign --force --sign - "$묶음" >/dev/null 2>&1 && codesign --verify --deep "$묶음" || echo "   서명을 확인하지 못했습니다"
 rm -rf "$작업"
 echo "만들었습니다. 독에 넣으려면 파인더에서 결.app을 독으로 끌어다 놓습니다."
