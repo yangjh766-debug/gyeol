@@ -22,6 +22,10 @@ const { chromium } = require('playwright-core');
   await time('칸 하나 고치기(별점)', () => { const c = document.querySelector('.tr[data-id] .ce'); const all = [...document.querySelectorAll('.tr[data-id] button.ce')].find(e => e.querySelector('.stars,.emp')); const r = all.firstElementChild.getBoundingClientRect(); all.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + r.width * 0.5, detail: 1 })); });
   await p.evaluate(() => { location.hash = 'today'; }); await p.waitForTimeout(400);
   await time('오늘 화면에서 영화로 이동(1만 건이 든 상태)', () => { location.hash = 'k/movie'; });
+  // 캘린더: 날짜별 색인은 판마다 한 번 만들고, 달을 넘길 때는 꺼내기만 한다(calendar.ts, store.ts의 calNow)
+  await time('캘린더 열기(1만 건이 든 상태, 날짜별 색인 만들기 포함)', () => { location.hash = 'calendar'; });
+  const cm = []; for (let i = 0; i < 4; i++) cm.push(await time('캘린더: 다음 달로 넘기기', () => { document.querySelector('.cv-nav [aria-label="다음 달"]').click(); }));
+  if (Math.max(...cm) > 400) { console.error('캘린더에서 달을 넘기는 데 너무 오래 걸립니다'); process.exitCode = 1; }
   await p.reload(); const t1 = Date.now(); await p.waitForSelector('.app'); console.log('1만 건이 든 채로 다시 열기', Date.now() - t1, '밀리초');
   // 검색: 1만 건에서 글자를 하나씩 칠 때마다 결과가 다시 그려질 때까지
   await p.evaluate(() => { location.hash = 'search'; }); await p.waitForSelector('#search-in'); await p.waitForTimeout(300);

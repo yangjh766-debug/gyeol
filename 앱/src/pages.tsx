@@ -3,12 +3,12 @@ import { withTemplate } from './schema';
 import { ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { fmt, isDone, Kind, parseD, Rec, today, wday, won, ymd } from './model';
 import { addDays } from './chores';
-import { MENU_GROUPS, menuHidden, monthRange, periodOf, prefsOf, sortByOrder } from './prefs';
+import { EXPLORE, EXPLORE_NAME, exploreHidden, MENU_GROUPS, menuHidden, monthRange, periodOf, prefsOf, sortByOrder } from './prefs';
 import { plainText } from './md';
 import { layoutCards, moveCard, shownIn } from './start';
 import { addRec, allRecs, holidaySet, kindList, patchRec, recsOf, S, showToast, useV } from './store';
 import { Ck, Empty, go, Ico, KIND_ICON, kindHue, openDrill, openRec, SAMPLE, Seg, setSpace, setUI, Stars, UI, useUI, vt } from './ui';
-import { HiddenNewLine, HideButton, isHidden, moveGroupBy, moveKindBy, setMenuEdit, UpDown } from './MenuEdit';
+import { ExploreHide, exploreOn, HiddenNewLine, HideButton, isHidden, moveGroupBy, moveKindBy, setMenuEdit, UpDown } from './MenuEdit';
 import { FavMore } from './FavViews';
 import { useSync } from './sync';
 import { askWaiting, CommandBody, InboxBody, inboxCount, post, QuizBody, quizSolved, quizToday, said, useBusy } from './Desk';
@@ -53,8 +53,8 @@ export function Today() {
   }, []);
   const T = today(), d = parseD(T), all = allRecs(), ym = T.slice(0, 7), p = prefsOf(S.settings), on = (id: string) => kindOn(id, p.hidden);
   // 업무 공간으로 바꾸면 오늘 화면이 업무 카드로 바뀐다(틀은 같고 카드만 다르다). 왼쪽의 기록도 업무 쪽 종류(업무 공간의 종류와 회의록)만 보인다
-  const work = UI.space === 'work' && hasWork(), isWork = (r: Rec) => S.kinds.get(r.kind)?.space === 'work' || r.kind === 'meeting';
-  const mine = all.filter(r => !NOT_TRACE.includes(r.kind) && !S.kinds.get(r.kind)?.sub && (work ? isWork(r) && r.kind !== 'wpack' : S.kinds.get(r.kind)?.space !== 'work') && (r.props.date === T || (!r.sample && ymd(new Date(r.createdAt)) === T))).sort((a, b) => a.createdAt - b.createdAt);
+  const work = UI.space === 'work' && hasWork(), isWork = (r: Rec) => S.kinds.get(r.kind)?.space === 'work' || r.kind === 'meeting' || (r.kind === 'event' && r.space === 'work');
+  const mine = all.filter(r => !NOT_TRACE.includes(r.kind) && !S.kinds.get(r.kind)?.sub && (work ? isWork(r) && r.kind !== 'wpack' : S.kinds.get(r.kind)?.space !== 'work' && !(r.kind === 'event' && r.space === 'work')) && (r.props.date === T || (!r.sample && ymd(new Date(r.createdAt)) === T))).sort((a, b) => a.createdAt - b.createdAt);
   const tk = S.kinds.get('todo'), todos = recsOf('todo').filter(r => !isDone(tk, r) && ((r.props.date && r.props.date <= T) || (r.props.imp && r.props.urg))).sort((a, b) => String(a.props.date || '9').localeCompare(String(b.props.date || '9')));
   const chores = recsOf('chore').filter(r => !r.props.paused && !r.props.issue && r.props.date && r.props.date <= T).sort((a, b) => (PRIO[a.props.prio] ?? 1) - (PRIO[b.props.prio] ?? 1));
   const diary = recsOf('diary').find(r => r.props.date === T), ago = recsOf('diary').filter(r => r.props.date && r.props.date < T && String(r.props.date).slice(5) === T.slice(5));
@@ -147,6 +147,8 @@ export function Today() {
 
 // 메뉴의 묶음. 매일 쓰는 것이 위에 온다
 export const GROUPS = MENU_GROUPS;
+// 더보기의 찾아보기 줄마다의 아이콘 바탕 색상
+const EX_HUE: Record<string, number> = { insights: 22, search: 205, tags: 172, para: 140, people: 205, ontology: 272 };
 export const groupOf = (k: Kind | undefined): string => k && GROUPS.includes(k.group) ? k.group : '내 종류';
 export const hasWork = () => kindList().some(k => k.space === 'work');
 // 업무 공간의 종류는 업무로 바꿨을 때만 보인다. 클로드 요청은 두 공간에 다 보인다
@@ -155,9 +157,10 @@ export const hasWork = () => kindList().some(k => k.space === 'work');
 // 사람과 장소는 기본으로 메뉴에 내놓지 않는다(prefs.ts의 OFF_MENU. 사람과 장소 화면에서 다루고, 메뉴 편집에서 켤 수 있다)
 const LAZY = ['inbox', 'focus', 'wpack'];
 // withHidden: 메뉴 편집 중에는 설정에서 숨긴 종류도 함께 보여 다시 켤 수 있게 한다. 묶음의 차례는 설정의 묶음 순서(nav.groups)를 따른다
-export function groupedKinds(withHidden = false) { const work = UI.space === 'work' && hasWork(), p = prefsOf(S.settings); const ks = sortByOrder(kindList().filter(k => !k.hidden && !k.sub && (withHidden || !menuHidden(p, k.id)) && (k.id !== 'stress' || recsOf('stress').length > 0) && (k.id !== 'ask' || !S.settings.started || recsOf('ask').length > 0) && (!LAZY.includes(k.id) || (recsOf(k.id).length > 0 && shownIn(k.id, p.hidden)))).filter(k => k.id === 'ask' || (k.space === 'work') === work), p.order); return p.groups.map(g => [g, ks.filter(k => groupOf(k) === g)] as const).filter(x => x[1].length); }
+export function groupedKinds(withHidden = false) { const work = UI.space === 'work' && hasWork(), p = prefsOf(S.settings); const ks = sortByOrder(kindList().filter(k => !k.hidden && !k.sub && (withHidden || !menuHidden(p, k.id)) && (k.id !== 'stress' || recsOf('stress').length > 0) && (k.id !== 'ask' || !S.settings.started || recsOf('ask').length > 0) && (!LAZY.includes(k.id) || (recsOf(k.id).length > 0 && shownIn(k.id, p.hidden)))).filter(k => k.id === 'ask' || k.id === 'event' || (k.space === 'work') === work), p.order); return p.groups.map(g => [g, ks.filter(k => (work && k.id === 'event' ? '업무' : groupOf(k)) === g)] as const).filter(x => x[1].length); }
+// 일정은 두 공간에서 함께 쓰는 종류다(클로드 요청처럼). 개인 공간에서는 생활 묶음, 업무 공간에서는 업무 묶음에 보인다. 기록은 만든 공간을 기록의 space에 적는다
 export function Menu() {
-  useV(); const folded = useDevice().folded, edit = useUI().menuEdit, groups = groupedKinds(edit), gs = groups.map(x => x[0]);
+  useV(); const folded = useDevice().folded, edit = useUI().menuEdit, groups = groupedKinds(edit), gs = groups.map(x => x[0]), hidden = prefsOf(S.settings).hidden;
   // 종류마다 정해 둔 색으로 아이콘 바탕을 칠한 줄
   const row = (key: string, icon: string, name: string, on: () => void, n?: number, hue = 48) => <button key={key} className="mrow" style={{ '--th': hue } as any} onClick={on}><span className="mi"><Ico k={icon} /></span><b>{name}</b>{n != null ? <span>{n.toLocaleString('ko-KR')}</span> : null}<Ico k="right" cls="i chev" /></button>;
   // 메뉴 편집 중의 줄: 누르면 가지 않고, 위아래 버튼과 숨기기 버튼이 나온다. 숨긴 종류도 흐리게 보여 다시 켤 수 있다
@@ -166,8 +169,12 @@ export function Menu() {
       {/* 옆 메뉴가 없는 좁은 화면에서는 여기서 개인과 업무를 바꾸고, 메뉴를 편집한다 */}
       <div className="tools">{hasWork() && !edit ? <Seg value={UI.space} label="공간" options={[['home', '개인'], ['work', '업무']]} onChange={s => setSpace(s)} /> : null}
         {edit ? <button className="btn p sm" onClick={() => setMenuEdit(false)}>완료</button> : <><button className="btn sm" onClick={() => setUI({ guide: true })}><Ico k="book" />설명서</button><button className="btn sm" onClick={() => setMenuEdit(true)}><Ico k="tune" />메뉴 편집</button></>}</div></div>
-    <div className="body menu">{edit ? null : <HiddenNewLine />}<FavMore />{edit ? <p className="med-note">묶음과 종류 옆의 화살표로 순서를 바꾸고, 눈 모양 버튼으로 숨기거나 다시 표시합니다. 순서와 숨김 설정은 모든 기기에 적용됩니다.</p>
-      : <div><div className="gh">찾아보기</div><div className="mgrid">{row('insights', 'graph', '인사이트', () => go('insights'), undefined, 22)}{row('search', 'search', '검색', () => go('search'), undefined, 205)}{row('tags', 'tag', '태그', () => go('tags'), undefined, 172)}{paraOn() ? row('para', 'para', 'PARA', () => go('para'), undefined, 140) : null}{peopleOn() ? row('people', 'people', '사람과 장소', () => go('people'), undefined, 205) : null}{ontologyOn() ? row('ontology', 'onto', '온톨로지', () => go('ontology'), undefined, 272) : null}</div></div>}
+    <div className="body menu">{edit ? null : <HiddenNewLine />}<FavMore />{edit ? <p className="med-note">묶음과 종류 옆의 화살표로 순서를 바꾸고, 눈 모양 버튼으로 숨기거나 다시 표시합니다. 순서와 숨김 설정은 모든 기기에 적용됩니다.</p> : null}
+      {/* 찾아보기: 캘린더는 늘 보이고, 나머지는 메뉴 편집에서 숨길 수 있다(옆 메뉴와 같은 값 nav.hidden의 @insights 따위) */}
+      <div><div className="gh">{EXPLORE_NAME}</div><div className="mgrid">{edit ? null : row('calendar', 'cal', '캘린더', () => go('calendar'), undefined, 262)}
+        {EXPLORE.filter(([r]) => exploreOn(r, { para: paraOn, people: peopleOn, ontology: ontologyOn }) && (edit || !exploreHidden(hidden, r))).map(([r, icon, name]) => edit
+          ? <div key={r} className="mrow med-m" style={{ '--th': EX_HUE[r] } as any} {...(exploreHidden(hidden, r) ? { 'data-off': '' } : {})}><span className="mi"><Ico k={icon} /></span><b>{name}</b><ExploreHide route={r} name={name} /></div>
+          : row(r, icon, name, () => go(r), undefined, EX_HUE[r]))}</div></div>
       {groups.map(([g, ks], gi) => { const fold = folded.includes(g) && !edit, ids = ks.map(k => k.id); return <div key={g} data-g={g}>
         {edit ? <div className="gh med-gh"><span>{g}</span><UpDown name={`${g} 묶음`} first={gi === 0} last={gi === groups.length - 1} onMove={d => moveGroupBy(g, gs, d)} /></div>
           : <button className="gh ghf" aria-expanded={!fold} aria-label={`${g} 묶음, ${ks.length}가지 종류`} onClick={() => toggleFold(g)}><Ico k="down" cls="i fa" />{g}{fold ? <span>{ks.length}가지</span> : null}</button>}

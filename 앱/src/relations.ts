@@ -171,6 +171,7 @@ export function renameRefs(recs: Rec[], kinds: Map<string, Kind>, target: Rec, t
 export const NAME_FIELDS: { kind: string; key: string; place?: boolean }[] = [
   { kind: 'diary', key: 'people' }, { kind: 'meeting', key: 'people' }, { kind: 'trip', key: 'people' }, { kind: 'todo', key: 'who' },
   { kind: 'wtask', key: 'who' }, { kind: 'wtask', key: 'waitWho' }, { kind: 'worg', key: 'person' }, { kind: 'trip', key: 'place', place: true },
+  { kind: 'event', key: 'people' }, { kind: 'event', key: 'place', place: true }, // 일정(2026-12-01): 만난 사람과 장소
 ];
 // 사람의 이름으로 보지 않는 값: 나 자신, 클로드, 담당의 구분(팀, 외부)
 export const NOT_NAMES = new Set(['나', '본인', '클로드', '팀', '외부', '함께 사는 사람', '미정', '없음']);

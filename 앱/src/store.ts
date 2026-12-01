@@ -23,6 +23,7 @@ import { KnowCache, knowRows } from './knowledge';
 import HOL from './holidays.json';
 import type { Fav, Settings } from './prefs';
 import { favItems, FavItem, liveFavs, tableList, TableRow } from './fav';
+import { calIndex, CalIndex, Space } from './calendar';
 import { nextNote, repeatFollow } from './repeat';
 import { cascadeIds, ChildIndex, childIndex, foldRows, PARENT, rowCount, rowsIn, tableIds, TABLES } from './rectable';
 
@@ -105,6 +106,9 @@ export const tablesNow = (): TableRow[] => { const ix = childrenNow(); if (tbv !
 export const favsNow = (): FavItem[] => { const ix = childrenNow(); if (fvv !== version) { fvv = version; fvl = favItems(prefsOf(S.settings).favs, id => S.recs.get(id), ix, S.kinds); } return fvl; };
 // 즐겨찾기를 고칠 때: 지금 보이지 않는 것(지운 기록이나 표)은 이때 함께 정리한다
 export function saveFavs(f: (live: Fav[]) => Fav[]) { saveSettings({ favs: f(liveFavs(prefsOf(S.settings).favs, favsNow())) }); }
+// 캘린더 화면의 날짜별 색인(calendar.ts). 공간(개인, 업무)마다 판마다 한 번 만든다. 달을 옮길 때는 색인에서 꺼내기만 한다
+let cav = -1; const cax = new Map<Space, CalIndex>();
+export const calNow = (space: Space): CalIndex => { derive(); if (cav !== version) { cav = version; cax.clear(); } let x = cax.get(space); if (!x) { x = calIndex(all, S.kinds, space); cax.set(space, x); } return x; };
 // 메모의 연결 지도가 쓰는 연결 색인: 줄은 점으로 그리지 않고 줄의 연결을 부모 기록의 점에 잇는다
 let fv = -1, fix: LinkIndex | null = null;
 export const mapLinksNow = (): LinkIndex => { const ix = linksNow(); if (fv !== version || !fix) { fv = version; fix = foldRows(ix, S.kinds); } return fix; };
@@ -131,13 +135,16 @@ export function rollupsOf(kindId: string): Map<string, Record<string, RollVal>> 
   return m;
 }
 
-// 달력에서 가져온 하루치 일정. 서버가 날짜마다 하나씩 저장한 것을 동기화로 받아 기기에 최근 것만 둔다(기기에서는 고치지 않는다)
+// 달력에서 가져온 하루치 일정. 서버가 날짜마다 하나씩 저장한 것을 동기화로 받아 기기에 둔다(기기에서는 고치지 않는다). 캘린더 화면이 기간으로 읽으므로 날짜가 늦은 것부터 400일치까지
 const agendas = new Map<string, Agenda>();
 export const agendaFor = (date: string): Agenda | null => agendas.get(date) || null;
-export function setAgenda(d: unknown, keep = true) {
-  const a = agendaOf(d), old = a ? agendas.get(a.date) : null; if (!a || (old && old.updatedAt > a.updatedAt)) return;
-  agendas.set(a.date, a);
-  if (keep) db.put('meta', [...agendas.values()].sort((x, y) => y.date.localeCompare(x.date)).slice(0, 62), 'agenda').catch(() => {});
+export function setAgenda(d: unknown, keep = true) { setAgendas([d], keep); }
+// 여러 날을 한 번에(캘린더 화면의 기간 읽기): 기기 저장소에 한 번만 적고 한 번만 다시 그린다
+export function setAgendas(list: unknown[], keep = true) {
+  let n = 0;
+  for (const d of list) { const a = agendaOf(d), old = a ? agendas.get(a.date) : null; if (!a || (old && old.updatedAt > a.updatedAt)) continue; agendas.set(a.date, a); n++; }
+  if (!n) return;
+  if (keep) db.put('meta', [...agendas.values()].sort((x, y) => y.date.localeCompare(x.date)).slice(0, 400), 'agenda').catch(() => {});
   bump();
 }
 
@@ -187,11 +194,12 @@ function defaults(kind: string): Record<string, any> {
   for (const p of S.kinds.get(kind)?.props || []) o[p.key] = p.type === 'tags' || p.type === 'rel' ? [] : p.type === 'check' ? false : null;
   return o;
 }
-export interface RecInput { title?: string; body?: string; props?: Record<string, any>; photos?: string[]; sample?: boolean }
+// space: 기록을 만든 공간(일정처럼 두 공간에서 함께 쓰는 종류만 'work'를 적는다. 없으면 home)
+export interface RecInput { title?: string; body?: string; props?: Record<string, any>; photos?: string[]; sample?: boolean; space?: 'home' | 'work' }
 export function addRec(kind: string, d: RecInput = {}, opts: { undo?: boolean } = {}): Rec {
   keepKind(kind); // 메모리에만 채워 둔 업무 종류(반복 업무)는 처음 기록을 만들 때 저장한다
   const now = Date.now();
-  const r: Rec = { id: uid(), kind, title: d.title || '', body: d.body || '', props: { ...defaults(kind), ...d.props }, photos: d.photos || [], createdAt: now, updatedAt: now, owner: S.owner, space: 'home', ...(d.sample ? { sample: true } : {}) };
+  const r: Rec = { id: uid(), kind, title: d.title || '', body: d.body || '', props: { ...defaults(kind), ...d.props }, photos: d.photos || [], createdAt: now, updatedAt: now, owner: S.owner, space: d.space || 'home', ...(d.sample ? { sample: true } : {}) };
   S.recs.set(r.id, r); persist(r);
   if (opts.undo !== false) pushUndo(() => delRec(r.id, { undo: false }));
   bump(); return r;
@@ -275,7 +283,7 @@ export function sendFromInbox(id: string, kindId: string, extra: Record<string, 
 // id를 주면 그 id로 넣는다(예시 데이터에서 핵심 3가지가 할 일을 가리킬 때)
 export async function bulkAdd(list: (RecInput & { kind: string; createdAt?: number; id?: string })[], sync = true): Promise<number> {
   const now = Date.now();
-  const recs = list.map((d, i): Rec => ({ id: d.id || uid(), kind: d.kind, title: d.title || '', body: d.body || '', props: { ...defaults(d.kind), ...d.props }, photos: d.photos || [], createdAt: d.createdAt ?? now + i, updatedAt: now, owner: S.owner, space: 'home', ...(d.sample ? { sample: true } : {}) }));
+  const recs = list.map((d, i): Rec => ({ id: d.id || uid(), kind: d.kind, title: d.title || '', body: d.body || '', props: { ...defaults(d.kind), ...d.props }, photos: d.photos || [], createdAt: d.createdAt ?? now + i, updatedAt: now, owner: S.owner, space: d.space || 'home', ...(d.sample ? { sample: true } : {}) }));
   for (const r of recs) S.recs.set(r.id, r);
   await db.bulkPut('recs', recs);
   if (sync) for (const r of recs) dirty('rec', r.id);

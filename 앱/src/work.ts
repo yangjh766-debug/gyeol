@@ -12,7 +12,8 @@ export function workKinds(now = Date.now()): Kind[] {
       props: [p('imp', '중요', 'check'), p('urg', '긴급', 'check'), p('status', '상태', 'select', ['대기', '진행 중', '검토 대기', '회신 대기', '완료']),
         // 회신 대기: 기다리는 상대와 요청한 날. 며칠째 기다리는지는 요청한 날로 센다
         p('waitWho', '기다리는 상대', 'text'), p('asked', '요청한 날', 'date'), p('proj', '프로젝트', 'select', [], 'wproject'), p('who', '담당', 'select', ['나', '클로드', '팀', '외부']), p('date', '기한', 'date'), tags] },
-    { ...base, id: 'wproject', name: '프로젝트', views: ['board', 'table', 'calendar'], props: [p('status', '단계', 'select', ['검토', '진행', '마무리', '종료']), p('date', '마감', 'date'), p('org', '회사', 'select', [], 'worg'), tags],
+    // 시작일(start, 2026-12-01): 캘린더 화면이 시작일부터 마감까지를 막대로 그린다. 비어 있으면 마감만 보인다
+    { ...base, id: 'wproject', name: '프로젝트', views: ['board', 'table', 'calendar'], props: [p('status', '단계', 'select', ['검토', '진행', '마무리', '종료']), p('start', '시작일', 'date'), p('date', '마감', 'date'), p('org', '회사', 'select', [], 'worg'), tags],
       // 기본 계산 칸: 프로젝트마다 남은 업무 수와 완료율
       rollups: [{ key: 'ru-open', name: '남은 업무', from: 'wtask', link: { prop: 'proj' }, fn: 'count', where: [{ key: 'status', op: 'not', value: '@done' }] }, { key: 'ru-rate', name: '완료율', from: 'wtask', link: { prop: 'proj' }, fn: 'rate' }] },
     { ...base, id: 'worg', name: '회사', views: ['table', 'list'], props: [p('role', '구분', 'select', ['투자사', '거래처', '자문사', '관계사', '기타']), p('person', '담당자', 'text'), tags] },
@@ -48,12 +49,12 @@ export const WEEKLY_PACK = `한 주의 첫날을 기준일로, 지난주 숫자�
 export function workSamples(T: string): { kind: string; title: string; body: string; props: Record<string, any>; id?: string }[] {
   const d = (n: number) => addDays(T, n);
   const org = (title: string, role: string, person: string, body = '') => ({ kind: 'worg', title, body, props: { role, person, tags: [] } });
-  const proj = (title: string, status: string, date: string, o: string | null, body = '') => ({ kind: 'wproject', title, body, props: { status, date, org: o, tags: [] } });
+  const proj = (title: string, status: string, date: string, o: string | null, body = '', start: string | null = null) => ({ kind: 'wproject', title, body, props: { status, start, date, org: o, tags: [] } });
   const task = (title: string, imp: boolean, urg: boolean, status: string, pr: string | null, who: string, date: string | null, body = '', extra: Record<string, any> = {}) => ({ kind: 'wtask', title, body, props: { imp, urg, status, proj: pr, who, date, tags: [], ...extra } });
   return [
     org('A회계법인', '자문사', '김 이사', '결산 검토와 세무 조정을 맡는다.'), org('B벤처스', '투자사', '박 심사역', '시리즈 B 주관 검토 중.'), org('C물류', '거래처', '이 팀장'), org('D패키지', '거래처', '최 과장'),
-    proj('11월 결산', '진행', d(6), 'A회계법인', '마감 순서: 매출과 채권, 재고, 고정자산, 비용 귀속, 보고.'), proj('시리즈 B 투자 유치', '진행', d(40), 'B벤처스', '실사 질의 대응과 재무 모델 갱신.'),
-    proj('물류센터 이전 검토', '검토', d(25), 'C물류'), proj('내년 사업계획', '검토', d(18), null),
+    proj('11월 결산', '진행', d(6), 'A회계법인', '마감 순서: 매출과 채권, 재고, 고정자산, 비용 귀속, 보고.', d(-3)), proj('시리즈 B 투자 유치', '진행', d(40), 'B벤처스', '실사 질의 대응과 재무 모델 갱신.', d(-20)),
+    proj('물류센터 이전 검토', '검토', d(25), 'C물류'), proj('내년 사업계획', '검토', d(18), null, '', d(9)),
     // 끝난 프로젝트: 이 프로젝트에 속한 메모가 있으면 PARA 화면이 보관으로 옮기기를 제안한다
     proj('10월 결산', '종료', d(-18), 'A회계법인', '10월 결산을 마치고 경영진에 보고했다.'),
     task('매출채권 연령 분석 검토', true, true, '진행 중', '11월 결산', '나', d(1), '90일 넘은 채권 세 건의 회수 계획을 영업에 확인한다.'),

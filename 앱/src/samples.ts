@@ -90,6 +90,12 @@ export function sampleRecs(): In[] {
     trip('제주 3박 4일', '제주', '대한민국', 38, 3, ['민준', '서연'], 4.5, 620000, ['바다', '휴식'], '애월에서 이틀, 성산에서 하루. 비가 온 둘째 날에는 카페에서 책을 읽었다.'),
     trip('도쿄 주말 여행', '도쿄', '일본', 130, 2, [], 4, 780000, ['도시', '전시'], '시모키타자와의 레코드 가게와 국립신미술관.'),
     trip('강릉 당일치기', '강릉', '대한민국', 210, 0, ['서연', '하윤'], 3.5, 95000, ['바다'], '아침 기차로 가서 저녁 기차로 돌아왔다.'),
+    // 일정(event): 이번 주와 다음 주의 약속과 예약(개인)과 미팅(업무 공간, space: work). 모두 지어낸 것이다
+    ...([[0, '18:30~19:30', '지어낸 저녁 약속', '동네 식당', ['지호'], 'home'], [-2, '15:00~16:00', '미용실 예약', '지어낸 미용실', [], 'home'], [-5, null, '지어낸 가족 모임', null, [], 'home'], [-9, '19:00~21:00', '지어낸 동창 모임', '지어낸 술집', ['하윤', '도윤'], 'home'],
+      [-1, '14:00~15:00', '지어낸 거래처 미팅', '3층 회의실', ['이 팀장'], 'work'], [-3, '10:00~11:00', '분기 예산 검토', '대회의실', [], 'work'], [-8, '16:00~17:00', '외부감사 착수 회의', null, ['김 이사'], 'work']] as [number, string | null, string, string | null, string[], 'home' | 'work'][])
+      .map(([n, slot, title, place, people, space]): In => ({ kind: 'event', title, ...(space === 'work' ? { space } : {}), props: { date: d(n), slot, place, people, tags: [] } })),
+    // 앞으로의 여행: 캘린더 화면에 시작일부터 종료일까지 막대로 보인다
+    { kind: 'trip', title: '부산 2박 3일', body: '해운대 쪽 숙소를 잡아 두었다. 둘째 날은 영도에 간다.', props: { place: '부산', country: '대한민국', date: addDays(T, 10), end: addDays(T, 12), people: [], rating: null, amount: null, tags: ['바다'] } },
   );
   // 요리: 재료(임박한 것과 지난 것 포함), 레시피 셋, 오늘 저녁 하나, 장보기
   const food = (title: string, cat: string, store: string, qty: number | null, unit: string | null, left: number | null, est = false, state = '있음'): In => ({ kind: 'food', title, props: { cat, store, qty, unit, date: left == null ? null : addDays(T, left), est, state } });
@@ -167,6 +173,21 @@ export const sampleRoutines = (): Routine[] => [{ id: 'sample-rt-1', name: '아�
 export const sampleFixed = (): FixedCost[] => [{ id: 'sample-fx-1', name: '통신비', amount: 55000, day: 1, cat: '주거', pay: '이체' }, { id: 'sample-fx-2', name: '관리비', amount: 185000, day: 10, cat: '주거', pay: '이체' }, { id: 'sample-fx-3', name: '음악 구독', amount: 10900, day: 15, cat: '구독', pay: '카드' }, { id: 'sample-fx-4', name: '월세', amount: 650000, day: 25, cat: '주거', pay: '이체' }];
 // 샘플 판의 달력 일정: 하루 일정표에 옮길 수 없는 블록으로 보인다(실제 판에서는 설정에서 달력을 켜면 오늘 일정을 가져온다)
 export const sampleAgenda = (date: string): Agenda => ({ date, at: 0, updatedAt: 0, events: [{ title: '팀 주간 회의', from: 11 * 60, to: 12 * 60, people: ['민준', '서연'] }, { title: '점심 약속', from: 12 * 60 + 30, to: 13 * 60 + 30 }, { title: '거래처 통화', from: 16 * 60, to: 16 * 60 + 30 }] });
+// 캘린더 화면의 달력 일정 예시(샘플 판은 구글 캘린더를 부르지 않는다). 오늘은 하루 일정표와 같은 일정이고, 앞뒤 몇 날에만 둔다. 모두 지어낸 것이다
+export function sampleCalAgenda(date: string, T = today()): Agenda | null {
+  const n = Math.round((Date.parse(date + 'T00:00:00Z') - Date.parse(T + 'T00:00:00Z')) / 86400000), h = (x: number) => Math.round(x * 60);
+  const ev = (title: string, f: number, t: number, more: { people?: string[]; place?: string } = {}) => ({ title, from: h(f), to: h(t), ...more });
+  const plan: Record<number, { events?: ReturnType<typeof ev>[]; allDay?: string[] }> = {
+    [-2]: { events: [ev('점심 약속', 12.5, 13.5, { place: '회사 앞 국숫집' })] },
+    2: { events: [ev('치과 정기 검진', 9.5, 10.5, { place: '동네 치과' })] },
+    3: { events: [ev('분기 실적 공유', 14, 15, { place: '대회의실', people: ['민준', '하린'] })] },
+    7: { allDay: ['연차'] },
+    9: { events: [ev('독서 모임', 19.5, 21.5, { place: '책방 마당' })] },
+    16: { events: [ev('송년회', 19, 21, { place: '지어낸 식당' })] },
+  };
+  if (n === 0) { const a = sampleAgenda(date); return { ...a, events: a.events.map((e, i) => i === 0 ? { ...e, place: '3층 회의실' } : e) }; }
+  const x = plan[n]; return x ? { date, at: 0, updatedAt: 0, events: x.events || [], ...(x.allDay ? { allDay: x.allDay } : {}) } : null;
+}
 // 샘플 판의 규칙: 말로 적은 것을 실제 해석(parseRule)에 넣어 만든다. 샘플 판에서는 실행되지 않고 화면만 가늠해 본다
 export function sampleRules(): Rule[] {
   const ks = builtinKinds(), now = Date.now();

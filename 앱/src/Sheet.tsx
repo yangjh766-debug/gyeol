@@ -37,6 +37,8 @@ import { KNOW_KINDS } from './knowledge';
 import { MakeTodo, TracePanel, TripBox } from './StitchViews';
 import { TODO_FROM } from './stitch';
 import { FavStar } from './FavViews';
+import { SendButton } from './GcalViews';
+import { sendable } from './calendar';
 // 비어 있으면 접어 두는 지식 종류의 공통 속성
 const KNOW_FOLD = ['type', 'by', 'status', 'prio', 'gist'];
 
@@ -207,6 +209,8 @@ export function Sheet() {
         <RecTableButtons rec={rec} />
         {TODO_FROM.includes(rec.kind) ? <MakeTodo rec={rec} body={() => bodyRef.current?.value ?? rec.body} before={flush} /> : null}
         {rec.kind === 'diary' ? <button className="btn" aria-expanded={trace} onClick={() => setTrace(!trace)}><Ico k="aim" />그날의 발자취 넣기</button> : null}
+        {/* 구글 캘린더로 보내기: 설정에서 켰고 날짜가 있는 기록에만(GcalViews.tsx). 이미 보냈으면 구글 캘린더에서 열기 */}
+        {sendable(rec) ? <SendButton rec={rec} before={flush} /> : null}
         <LitButton rec={rec} before={flush} />
         {/* 다른 메모에 합치기: 임시 메모는 위의 정리 띠에 있으므로 다른 단계의 메모에만 둔다 */}
         {rec.kind === 'note' && stageOf(rec) !== '임시' ? <MergeButton rec={rec} before={flush} after={id => openRec(id)} /> : null}

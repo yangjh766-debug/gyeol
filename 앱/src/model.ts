@@ -89,7 +89,12 @@ export function builtinKinds(): Kind[] {
     // 주간 일정표(week): 하루 일정표를 한 주로 넓힌 보기(WeekPlan.tsx). 블록을 다른 요일과 시간으로 옮긴다
     k('focus', '핵심 3가지', '매일', 'none', ['calendar', 'week', 'table', 'board'],
       [DATE, p('est', '예상(분)', 'number'), p('spent', '실제(분)', 'number'), p('status', '상태', 'select', FOCUS_STATES), p('slot', '시간대', 'text'), p('proj', '프로젝트', 'text'), p('why', '못 끝낸 이유', 'text'), TAGS]),
-    k('money', '가계부', '매일', 'none', ['ledger', 'table', 'calendar'],
+    // 일정(2026-12-01): 약속, 미팅, 예약처럼 정해진 때에 있는 일. 시간(slot)은 핵심 3가지 블록의 시간대와 같은 모양("10:00~11:00", 종일이면 비움)이라 일정표 계산을 그대로 쓴다.
+    // 만난 사람(people)은 태그라 사람과 장소 화면과 관계에 잡힌다. 숨은 값: cal(구글 캘린더 일정에서 가져왔으면 그 일정의 열쇠). 생활 묶음에 두고, 업무 공간에서는 업무 묶음에 보인다(pages.tsx)
+    // 메뉴의 차례가 일정, 가계부, 집안일 순이 되도록 가계부 앞에 둔다(묶음은 생활이라 매일 묶음에는 보이지 않는다)
+    k('event', '일정', '생활', 'none', ['list', 'calendar', 'table'], [DATE, p('slot', '시간', 'text'), p('place', '장소', 'text'), p('people', '만난 사람', 'tags'), TAGS]),
+    // 가계부는 2026-12-01에 매일 묶음에서 생활 묶음으로 옮겼다(사용자 지시). 저장된 기본 종류는 mergeBuiltin이 이 정의의 묶음을 따른다
+    k('money', '가계부', '생활', 'none', ['ledger', 'table', 'calendar'],
       [p('amount', '금액', 'number'), p('flow', '구분', 'select', ['지출', '수입']), p('cat', '분류', 'select', CATS), p('pay', '수단', 'select', ['카드', '현금', '이체']), DATE, TAGS]),
     // 메모: 제텔카스텐 방식으로 쓴다. 단계가 비어 있으면 임시 메모로 본다. 연결 지도는 [[제목]] 연결을 점과 선으로 그린다. 숨은 값: of(문헌 메모를 만든 출처 기록의 id)
     k('note', '메모', '매일', 'none', ['list', 'board', 'table', 'graph'], [{ key: 'stage', name: '단계', type: 'select', options: STAGES, def: '임시' }, ...KNOW_TAIL, DATE, TAGS, ...PARA_PROPS]),

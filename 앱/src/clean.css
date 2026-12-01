@@ -233,6 +233,20 @@
   .day.sel{border-top:0;box-shadow:none;background:var(--surface-2)}
   .day .dsum{font-weight:700}
   .daybox{border-top:0;margin-top:14px}
+  /* 모아 보는 캘린더(#calendar): 칸의 선 대신 옅은 회색 면과 틈으로 나눈다 */
+  .cv{--gp:5px}
+  .cv-t{font-weight:800;letter-spacing:-.035em}
+  .cv-wk{border-top:0;margin-bottom:var(--gp)}
+  .cv-d{border-left:0;border-radius:14px;background:var(--surface-2)}
+  .cv-d:hover{background:var(--surface-3)}
+  .cv-d[data-out]{background:color-mix(in oklab,var(--surface-2) 45%,transparent)}
+  .cv-chip{border-color:transparent;background:var(--surface-2)}
+  .cv-chip[aria-pressed="true"][data-cal]{background:var(--surface-3)}
+  .cv-i:hover{background:var(--card)}
+  .cv-new{border-top:0}
+  .dd.cv-tdate,.cv-tb{font-weight:800;letter-spacing:-.035em}
+  .tq-all{border-top:0;border-bottom:0;background:var(--surface-2);border-radius:12px;padding:6px 0}
+  .tq-b[data-cal]{background:var(--card)}
 
   /* ---------- 사진 일기와 리스트 ---------- */
   .lead.nop{box-shadow:none;border-radius:var(--r-lg)}
@@ -451,6 +465,7 @@
   .wall{gap:32px 20px}
 } }
 @media (max-width:619px){ :where(:root[data-look="clean"]){
+  .cv{--gp:0px} .cv-d,.cv-d:hover,.cv-d[data-out]{background:none}
   .head{padding-top:16px}
   .head h1{font-size:calc(26px*var(--fz))}
   .thead{padding-top:22px;padding-bottom:12px}

@@ -14,7 +14,8 @@ import { prefsOf, Routine } from './prefs';
 import { complete, removeSide, reopen, useRunning } from './FocusCard';
 import { GroupRows, useNowMin } from './DayPlan';
 import { sampleAgenda } from './samples';
-import { Ico, isComposing, openRec, SAMPLE, useNarrow } from './ui';
+import { Ico, isComposing, openRec, SAMPLE, UI, useNarrow } from './ui';
+import { eventSpans } from './event';
 import { Pop, Select } from './inputs';
 
 const LENS = [15, 30, 45, 60, 90, 120, 150, 180, 240];
@@ -23,7 +24,8 @@ let shownWeek: string | null = null, shownDay: string | null = null;
 const lenOf = (r: Rec) => Math.max(STEP, Math.ceil((Number(r.props.est) || 60) / STEP) * STEP);
 const isWeekday = (d: string) => { const w = new Date(d + 'T00:00:00').getDay(); return w > 0 && w < 6; };
 // 그날의 달력 일정: 설정에서 달력을 켰을 때만. 샘플 판은 평일마다 예시 일정을 보여 준다
-const eventsOf = (d: string) => SAMPLE ? (isWeekday(d) ? sampleAgenda(d).events : []) : prefsOf(S.settings).connect.calendar ? agendaFor(d)?.events || [] : [];
+// 결 앱의 일정 기록(시간이 있는 것)도 옮길 수 없는 블록으로 함께 놓는다(event.ts의 eventSpans)
+const eventsOf = (d: string) => [...(SAMPLE ? (isWeekday(d) ? sampleAgenda(d).events : []) : prefsOf(S.settings).connect.calendar ? agendaFor(d)?.events || [] : []), ...eventSpans(recsOf('event'), d, UI.space === 'work' ? 'work' : 'home')];
 
 export function WeekView({ recs }: { recs: Rec[] }) {
   useV();
@@ -125,6 +127,7 @@ export function WeekView({ recs }: { recs: Rec[] }) {
                 onClick={e => { if (!dragged.current) setPick({ id: b.id, el: e.currentTarget }); }}>
                 <b>{b.title}</b><small>루틴, {slotText(b.from, b.to)}, {n}/{b.members.length}</small>
                 {ed ? <i className="tt-grip" aria-hidden="true" onPointerDown={e => { e.stopPropagation(); begin(e, b.id, w.date, 'move', b); }} onClick={e => e.stopPropagation()}><Ico k="dots" /></i> : null}</div>; }
+            if (b.fixed && b.id.startsWith('ev:')) return <div key={b.id} className="tt-b cal evr" style={style} role="button" tabIndex={0} title={`${b.title}, ${slotText(b.from, b.to)}`} aria-label={`일정: ${b.title}, ${slotText(b.from, b.to)}. 누르면 기록 창이 열립니다`} {...(len <= 30 ? { 'data-short': '' } : {})} onClick={() => openRec(b.id.slice(3))} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRec(b.id.slice(3)); } }}><b>{b.title}</b><small>일정, {slotText(b.from, b.to)}</small></div>;
             if (b.fixed || !r) return <div key={b.id} className="tt-b cal" style={style} title={`${b.title}, ${slotText(b.from, b.to)}`} aria-label={`달력 일정: ${b.title}, ${slotText(b.from, b.to)}`} {...(len <= 30 ? { 'data-short': '' } : {})}><b>{b.title}</b><small>{slotText(b.from, b.to)}</small></div>;
             const cur = w.date === T && !b.done && b.state !== '미완료' && b.from <= nowMin && nowMin < b.to;
             return <div key={b.id} className="tt-b" data-id={b.id} style={style} role="button" tabIndex={0} aria-haspopup="dialog"

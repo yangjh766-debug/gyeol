@@ -13,6 +13,7 @@ import { autoPlace, CalEvent, dayRange, eventBlocks, hm, nowTask, planOf, ranPat
 import { calKey, CHORE_EST, choreCands, choreDone, choreDoneElsewhere, choreFocusProps, choreUndo, isSide, lastWorkoutType, meetingFromEvent, meetingOfEvent, tzText, workoutBlockProps, workoutFromBlock, workoutPairs } from './stitch';
 import { DayPlan, PlanActs, useNowMin } from './DayPlan';
 import { sampleAgenda } from './samples';
+import { eventSpans } from './event';
 import { prefsOf } from './prefs';
 import { shownIn } from './start';
 import { recall, remember } from './device';
@@ -116,7 +117,8 @@ export function FocusBody() {
   const sync = useSync(), off = SAMPLE || sync === 'off', run = useRunning(), st = focusState(), input = useRef<HTMLInputElement>(null), [closing, setClosing] = useState(false), [ans, setAns] = useState<Record<string, CloseAnswer>>({}), [asking, ask] = useBusy('focus-pick');
   const items = st?.items || [], core = st?.core || [], T = today(), nowMin = useNowMin(), p = prefsOf(S.settings), [fetching, fetchCal] = useBusy('agenda');
   // 달력 일정: 설정에서 달력을 켰을 때만 보여 준다. 샘플 판에서는 예시 일정을 쓴다
-  const ag = SAMPLE ? sampleAgenda(T) : p.connect.calendar ? agendaFor(T) : null, events = ag?.events || [], cur = st ? nowTask(items, nowMin) : null;
+  // 결 앱의 일정 기록(시간이 있는 것)도 옮길 수 없는 블록으로 함께 놓고, 빈 시간에 배치할 때 피한다
+  const ag = SAMPLE ? sampleAgenda(T) : p.connect.calendar ? agendaFor(T) : null, mineEv = eventSpans(recsOf('event'), T, UI.space === 'work' ? 'work' : 'home'), events = [...(ag?.events || []), ...mineEv], cur = st ? nowTask(items, nowMin) : null;
   // 고른 할 일을 다른 곳에서 완료했으면 핵심도 완료로 맞춘다(집안일은 그날 마쳤으면). 그날 운동 기록이 생기면 운동 블록을 완료로 바꾼다. 재던 기록이 사라졌으면 재기를 멈춘다
   useEffect(() => {
     for (const r of items) { const t = r.props.ref ? S.recs.get(r.props.ref) : undefined; if (t && !t.deleted && !focusDone(r) && r.props.status !== '미완료' && isDone(S.kinds.get(t.kind), t)) { patchRec(r.id, { props: stopped(r, Date.now(), true) }); if (running?.id === r.id) setRun(null); } }
@@ -163,7 +165,7 @@ export function FocusBody() {
         {!off && p.connect.calendar ? <button className="btn sm q" disabled={fetching} onClick={pull}>{fetching ? '달력 일정을 가져오는 중' : '일정 다시 가져오기'}</button> : null}</div>
       {ag?.allDay?.length ? <div className="from">종일 일정: {ag.allDay.join(', ')}</div> : null}
       <DayPlan items={items} events={events} hours={hours} now={nowMin} acts={acts} />
-      <div className="from">{SAMPLE ? '흐린 블록은 달력 일정의 예시입니다. ' : p.connect.calendar ? (ag ? (ag.note ? `달력 일정을 가져오지 못했습니다: ${ag.note} ` : (events.length ? `흐린 블록은 달력 일정 ${events.length}건입니다` : '오늘 달력에 시간이 정해진 일정이 없습니다') + `(${hm(new Date(ag.at).getHours() * 60 + new Date(ag.at).getMinutes())}에 가져옴). `) : off ? '' : '달력 일정을 아직 가져오지 않았습니다. ') : ''}블록을 끌어 시간을 옮기고 아래쪽을 끌어 길이를 바꿉니다. 블록을 누르면 시작, 완료, 시간 바꾸기가 표시됩니다. 오른쪽의 띠는 실제로 쓴 시간입니다.{SAMPLE || p.connect.calendar ? '' : ' 설정의 자동화 메뉴에서 달력을 켜면 오늘의 달력 일정이 함께 표시됩니다.'}</div></div> : null}
+      <div className="from">{SAMPLE ? '흐린 블록은 달력 일정의 예시입니다. ' : p.connect.calendar ? (ag ? (ag.note ? `달력 일정을 가져오지 못했습니다: ${ag.note} ` : ((ag.events || []).length ? `흐리게 표시된 블록은 달력 일정 ${ag.events.length}건입니다` : '오늘 달력에 시간이 정해진 일정이 없습니다') + `(${hm(new Date(ag.at).getHours() * 60 + new Date(ag.at).getMinutes())}에 가져옴). `) : off ? '' : '달력 일정을 아직 가져오지 않았습니다. ') : ''}블록을 끌어 시간을 옮기고 아래쪽을 끌어 길이를 바꿉니다. 블록을 누르면 시작, 완료, 시간 바꾸기가 표시됩니다. 오른쪽의 띠는 실제로 쓴 시간입니다.{SAMPLE || p.connect.calendar ? '' : ' 설정의 자동화 메뉴에서 달력을 켜면 오늘의 달력 일정이 함께 표시됩니다.'}</div></div> : null}
     {!items.length && !events.length ? <div className="btns">{wkOn ? <button className="btn sm q" onClick={addWorkout}><Ico k="plus" />일정표에 운동 블록 추가</button> : null}<RoutineButton date={T} /></div> : null}
     {core.length ? <div className="fx-b"><button className="dk" aria-label="오늘의 핵심 3가지, 목록 보기" onClick={e => openDrill({ title: '오늘의 핵심 3가지', kind: 'focus', sum: 'est', filters: [{ key: 'date', op: 'in', value: '@today' }], ...(core.length !== items.length ? { ids: core.map(r => r.id) } : {}) }, e)}>배정 <b>{minText(b.planned)}</b></button>
       <span>근무 {hours}시간 중 {b.left >= 0 ? <>여유 <b>{minText(b.left)}</b></> : <><b className="over">{minText(-b.left)}</b> 초과</>}</span>{b.spent ? <span>실제 <b>{minText(b.spent)}</b></span> : null}</div> : null}

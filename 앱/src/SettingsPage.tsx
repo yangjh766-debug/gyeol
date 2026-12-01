@@ -9,7 +9,7 @@ import { ACCENTS, accentOf, FONTS, LOOKS, setDevice, THEMES, useDevice } from '.
 import * as db from './db';
 import { allRecs, applyRemote, bulkAdd, dropLocalKind, kindList, photoData, recsOf, removeWhere, restorePhoto, S, saveKind, saveNav, saveSettings, showToast, useV } from './store';
 import { getToken, lastSync, setToken, syncNow, useSync } from './sync';
-import { go, Ico, isComposing, openDrill, SAMPLE, Seg, setUI, UI } from './ui';
+import { go, Ico, isComposing, openDrill, SAMPLE, Seg, setUI, Sw, UI } from './ui';
 import { parseRule, RULE_CAPS, RULE_EXAMPLES, RULE_MAX, ruleCap, rulesOf, ruleText, toggleRule } from './rules';
 import { shownIn } from './start';
 import { Select } from './inputs';
@@ -28,7 +28,7 @@ import { ZipEntry, zipData, ZipWriter } from './zip';
 const TABS: [string, string][] = [['look', '화면'], ['rec', '기록'], ['auto', '자동화'], ['money', '가계부'], ['data', '자료']];
 let tab = 'look'; // 다른 화면에 다녀와도 보던 묶음을 기억한다
 const Row = ({ name, desc, children }: { name: string; desc?: ReactNode; children?: ReactNode }) => <div className="trow"><div className="o"><b>{name}</b>{desc ? <small>{desc}</small> : null}</div>{children ? <div className="ctl">{children}</div> : null}</div>;
-const Sw = ({ on, label, onChange }: { on: boolean; label: string; onChange: (v: boolean) => void }) => <button className="sw" aria-pressed={on} aria-label={label} onClick={() => onChange(!on)}><i /></button>;
+// 켜고 끄는 스위치는 ui.tsx의 Sw(캘린더 화면의 구글 캘린더 창과 함께 쓴다)
 const Hour = ({ value, label, onChange }: { value: number; label: string; onChange: (h: number) => void }) => <Select label={label} value={String(value)} options={Array.from({ length: 24 }, (_, h) => [String(h), hourLabel(h)] as [string, string])} onChange={v => onChange(Number(v))} />;
 const Picks = ({ label, options, on, onToggle }: { label: string; options: [string, string][]; on: (v: string) => boolean; onToggle: (v: string) => void }) => <div className="chips" role="group" aria-label={label}>{options.map(([v, n]) => <button key={v} className="chip" aria-pressed={on(v)} onClick={() => onToggle(v)}>{n}</button>)}</div>;
 const homeKinds = () => kindList().filter(k => !k.hidden && !k.sub && k.id !== 'stress' && k.space !== 'work');
@@ -146,8 +146,9 @@ function Auto() {
     <section>{head('diary', '일기 초안', '그날 일기가 없으면 발자취를 모아 초안을 씁니다. 사실만 쓰고, 발자취가 거의 없으면 쓰지 않습니다.')}
       <Row name="실행 시각"><Hour label="일기 초안 실행 시각" value={p.times.diary} onChange={h => setTime('diary', h)} /></Row>
       <Row name="초안 길이" desc={DIARY_LEN[p.diaryLen][1]}><Seg value={p.diaryLen} label="초안 길이" options={Object.entries(DIARY_LEN).map(([k, v]) => [k, v[0]] as [string, string])} onChange={v => saveSettings({ diaryLen: v })} /></Row></section>
-    <section><h2>달력과 메일</h2><p>이 맥의 클로드 계정에 구글 캘린더와 지메일이 연결되어 있으면 일기 초안과 돌아보기를 쓸 때 참고하고, 달력의 일정은 하루 일정표에 표시합니다. 클로드는 읽기만 할 수 있고 일정을 만들거나 메일을 보내지 못합니다. 다른 요청에는 사용하지 않습니다.</p>
-      <Row name="달력의 일정" desc="일정의 제목, 시간, 장소를 참고합니다. 켜면 오늘의 핵심 3가지에 있는 하루 일정표에도 오늘 일정이 표시됩니다"><Sw on={p.connect.calendar} label="달력의 일정 사용" onChange={v => saveSettings({ connect: { ...p.connect, calendar: v } })} /></Row>
+    <section><h2>달력과 메일</h2><p>이 맥의 클로드 계정에 구글 캘린더와 지메일이 연결되어 있으면 일기 초안과 돌아보기를 쓸 때 참고합니다. 달력의 일정은 하루 일정표와 캘린더 화면에 표시합니다. 클로드는 읽기만 할 수 있고 메일을 보내지 못합니다. 아래에서 구글 캘린더로 보내기를 켠 경우 사용자가 보내기를 누른 일정만 만듭니다. 다른 요청에는 사용하지 않습니다.</p>
+      <Row name="달력의 일정" desc="일정의 제목, 시간, 장소를 참고합니다. 켜면 오늘의 핵심 3가지에 있는 하루 일정표와 캘린더 화면에도 일정이 표시됩니다"><Sw on={p.connect.calendar} label="달력의 일정 사용" onChange={v => saveSettings({ connect: { ...p.connect, calendar: v } })} /></Row>
+      <Row name="구글 캘린더로 보내기" desc="날짜가 있는 기록으로 구글 캘린더에 일정을 만듭니다. 보낼 때마다 확인을 받고, 일정을 만들기만 합니다. 이미 있는 일정을 수정하거나 삭제하지 않습니다. 제목, 날짜, 시간, 장소만 보내고 본문은 보내지 않습니다"><Sw on={p.connect.calendarWrite} label="구글 캘린더로 보내기" onChange={v => saveSettings({ connect: { ...p.connect, calendarWrite: v } })} /></Row>
       <Row name="받은 메일" desc="제목과 보낸 사람만 참고합니다. 본문은 읽지 않고 기록에 옮겨 적지 않습니다"><Sw on={p.connect.mail} label="받은 메일 사용" onChange={v => saveSettings({ connect: { ...p.connect, mail: v } })} /></Row>
       {p.connect.calendar || p.connect.mail ? <p className="note-ex">연결되어 있지 않거나 읽을 수 없으면 결 앱의 기록만으로 작성하고, 그 사실을 보고에 적습니다.</p> : null}</section>
     <section>{head('review', '주간 돌아보기', '한 달 기록을 읽고 변화 세 가지와 이번 주 할 일 세 가지를 정리합니다.')}

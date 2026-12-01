@@ -227,6 +227,15 @@ const rpc = async (method, params) => (await fetch(URL + 'mcp', { method: 'POST'
     ok('실행 취소하면 나에서도 새 기록과 줄이 사라진다', !(await recs(B)).some(r => r.id === rhost?.id || r.kind === rk?.id), String((await recs(B)).filter(r => r.kind === rk?.id).length));
     await A.keyboard.press('Escape');
     await A.unroute('**/api/ingest/plan'); }
+  // 일정(2026-12-01): 가에서 빠른 입력으로 만든 일정이 날짜, 시간, 만난 사람과 함께 나에 전해지고, 나의 캘린더 주 시간표에 블록으로 보인다(기록은 종류와 표식으로 찾는다)
+  { await A.keyboard.press('Escape'); await A.keyboard.press('Escape'); await A.evaluate(() => { location.hash = 'today'; }); await A.waitForTimeout(500);
+    await capture(A, `약속: 내일 저녁 7시 지호와 저녁 ${tag}`); await A.waitForTimeout(1500); await sync(B); await B.waitForTimeout(800);
+    const tmr = new Date(Date.now() + 9 * 3600 * 1000 + 86400000).toISOString().slice(0, 10), evB = (await recs(B)).find(r => r.kind === 'event' && r.title.includes(tag));
+    ok('가에서 빠른 입력으로 만든 일정이 나에 전해진다(날짜, 시간, 만난 사람)', !!evB && evB.props.slot === '19:00~20:00' && evB.props.date === tmr && (evB.props.people || []).includes('지호') && evB.space === 'home', JSON.stringify(evB?.props || null));
+    await B.evaluate(() => { localStorage.setItem('jachwi-cal-view', JSON.stringify('week')); location.hash = 'calendar'; }); await B.waitForTimeout(900);
+    if (!(await B.$(`.tq-col[data-day="${tmr}"]`))) { await B.evaluate(() => document.querySelector('.cv-nav [aria-label="다음 주"]')?.click()); await B.waitForTimeout(600); }
+    ok('나의 캘린더 주 시간표에 그 일정이 블록으로 보인다', await B.evaluate(t => [...document.querySelectorAll('.tq-b')].some(e => (e.getAttribute('aria-label') || '').includes(t)), tag));
+    await B.evaluate(() => { localStorage.setItem('jachwi-cal-view', JSON.stringify('month')); location.hash = 'today'; }); }
   console.log(out.join('\n')); console.log(errs.length ? `\n문제 ${errs.length}건: ` + errs.join(' / ') : '\n모두 통과');
   await b.close(); process.exitCode = errs.length ? 1 : 0;
 })().catch(e => { console.error('검사 중 오류', e); process.exit(1); });

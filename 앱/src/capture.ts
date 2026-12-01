@@ -7,6 +7,7 @@ import { tiroUrlIn } from './transcript';
 import { clipType } from './knowledge';
 import { parseRepeat } from './repeat';
 import { fmt, wday } from './model';
+import { eventDraft } from './event';
 
 const NUM: Record<string, number> = { 하나: 1, 한: 1, 둘: 2, 두: 2, 셋: 3, 세: 3, 넷: 4, 네: 4, 다섯: 5 };
 export const norm = (s: string): string => String(s).replace(/[\s:：·,.\-]/g, '').toLowerCase();
@@ -25,6 +26,10 @@ export function parseCapture(raw: string, recs: Rec[], today: string, o: { inbox
     for (const x of parts.slice(1)) { const pj = (o.projects || []).find(p => norm(p) === norm(x)); if (pj && !proj) proj = pj; else if (!who) who = x.slice(0, 40); }
     return { kind: 'wtask', title, body: '', props: { imp: false, urg: false, status: WAIT, proj, who: '외부', waitWho: who, asked: today, date: null, tags: [] }, note: `회신 대기로 업무에 추가합니다${who ? `. 기다리는 상대: ${who}` : ''}${proj ? `, 프로젝트: ${proj}` : ''}. 요청한 날은 오늘입니다` };
   }
+  // 일정: "약속: 금요일 7시 지호와 저녁", "일정: 12월 5일 14시 치과", "미팅: 내일 오후 3시 A회계법인". 날짜와 시간은 event.ts의 parseWhen이 읽는다(못 읽으면 오늘, 시간 없음).
+  // "미팅:"은 날짜나 시간이 있을 때만 일정이고, 없으면 예전처럼 회의록이다
+  const em = t.match(/^(약속|일정|미팅)\s*[:：]\s*/);
+  if (em) { const e = eventDraft(t.slice(em[0].length).trim(), today); if (em[1] !== '미팅' || e.when.from != null || e.when.dateFound) return { kind: 'event', title: e.title, body: '', props: e.props, note: e.note }; }
   let rating: number | null = null, kind = 'diary', status: string | null = null, m: RegExpMatchArray | null, forced: string | null = null;
   const cut = (re: RegExp) => { const x = t.match(re); if (x) t = t.replace(x[0], ' '); return x; };
   // 금액이 있으면 가계부로 본다: 9000원, 4,500원, 3만원, 1만 2천원
@@ -108,7 +113,7 @@ export const SHORT_DUP_MS = 2 * 60 * 1000; // 같은 내용이 이 시간 안에
 export interface ShortIn { text: string; url: string; title: string }
 const URL_IN = /https?:\/\/[^\s<>"'`]+/i;
 // 글 안에 주소가 있어도 그 종류로 두는 것: 금액(가계부)과 앞에 종류를 밝힌 글
-const SAID_KINDS = ['money', 'todo', 'note', 'chore', 'shop', 'food', 'recipe', 'meeting', 'wtask'];
+const SAID_KINDS = ['money', 'todo', 'note', 'chore', 'shop', 'food', 'recipe', 'meeting', 'wtask', 'event'];
 // 받은 값 검사. 글자만 받고, 길이를 넘으면 거절한다(status는 서버가 돌려줄 응답 번호)
 export function shortInput(a: unknown): ShortIn | { error: string; status: number } {
   const o = typeof a === 'string' ? { text: a } : a && typeof a === 'object' && !Array.isArray(a) ? a as Record<string, unknown> : null;

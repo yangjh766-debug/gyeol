@@ -3,7 +3,7 @@
 // 처음 열었을 때는 날마다 쓰는 줄기(DEFAULT_PICKS: 일기, 할 일, 메모)만 미리 선택해 권한다. 직접 고르거나 전부 볼 수도 있다
 import { useState } from 'react';
 import { BUNDLES, DEFAULT_PICKS, hiddenFor, picksOf } from './start';
-import { prefsOf } from './prefs';
+import { menuHidden, prefsOf } from './prefs';
 import { S, saveSettings, showToast } from './store';
 import { Ico, SAMPLE, setUI, UI, useDragClose, useUI } from './ui';
 
@@ -12,7 +12,9 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every(x =>
 // 고른 묶음을 설정에 적고 창을 닫는다. picks가 null이면 전부 켠다
 function apply(picks: string[] | null, msg: string) {
   const p = prefsOf(S.settings);
-  saveSettings({ nav: { ...(S.settings.nav || {}), order: p.order, hidden: picks ? hiddenFor(picks, p.hidden) : p.hidden.filter(k => !ALL.includes(k)) }, started: S.settings.started || Date.now() });
+  // 일정은 생활 쪽 종류를 따라 보이므로(prefs.ts의 MENU_FOLLOW) 고른 것은 nav.shown에도 적어 따로 켠다
+  const ev = !picks || picks.includes('event'), shown = ev ? [...new Set([...p.shown, 'event'])] : p.shown.filter(x => x !== 'event');
+  saveSettings({ nav: { ...(S.settings.nav || {}), order: p.order, shown, hidden: picks ? hiddenFor(picks, p.hidden) : p.hidden.filter(k => !ALL.includes(k)) }, started: S.settings.started || Date.now() });
   setUI({ welcome: null }, true); showToast(msg);
 }
 // 고르지 않고 닫기: 처음 열었을 때는 권하는 묶음만 켜고, 설정에서 다시 연 것이면 아무것도 바꾸지 않는다
@@ -22,7 +24,7 @@ export function closeWelcome() {
 }
 
 export function Welcome() {
-  const first = useUI().welcome === 'first', [picks, setPicks] = useState<string[]>(() => first ? DEFAULT_PICKS : picksOf(prefsOf(S.settings).hidden)), drag = useDragClose(closeWelcome);
+  const first = useUI().welcome === 'first', [picks, setPicks] = useState<string[]>(() => first ? DEFAULT_PICKS : picksOf(prefsOf(S.settings).hidden).filter(b => b !== 'event' || !menuHidden(prefsOf(S.settings), 'event'))), drag = useDragClose(closeWelcome);
   const toggle = (id: string) => setPicks(picks.includes(id) ? picks.filter(x => x !== id) : [...picks, id]);
   const rec = first && same(picks, DEFAULT_PICKS);
   return <>

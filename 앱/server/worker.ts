@@ -18,7 +18,9 @@ import { checkRelate, knownList, knownNames, relatePrompt } from '../src/relfill
 import { K_ADDED, K_IN, K_MOVED, K_OUT, K_RV, KNOW_ID, KNOW_LENSES, KNOW_NAME, knowLens, knowProps, knowRows } from '../src/knowledge';
 import { checkInboxAnswer, inboxPrompt, inboxText, SEND_TO } from '../src/inbox';
 import { coreOf, focusBrief, focusCandidates, focusFromAnswer, focusPrompt, parseSlot } from '../src/focus';
-import { Agenda, agendaFromAnswer, agendaOf, agendaPrompt, dayRange, placePicks, slotText } from '../src/plan';
+import { Agenda, agendaFromAnswer, agendaOf, agendaPrompt, agendaRangeFromAnswer, agendaRangePrompt, dayRange, placePicks, RANGE_MAX, rangeDays, slotText } from '../src/plan';
+import { cleanSend, dayLink, gcalFromAnswer, Sent, sentOf, whenKey } from '../src/gcal';
+import { eventSpans } from '../src/event';
 import { checkMeeting, fromMeeting, HAND_TO, handwritingJob, handwritingPlan, handwritingReport, MeetAnswer, meetingFollowUp, meetingPlan, meetingPrompt, meetingReport, meetingSide, splitSummary, TODO_KINDS } from '../src/intake';
 import { ACT_TEXT, actTargets, canRun, Mark, markId, marksFor, Rule, ruleCap, ruleJob, RuleRun, rulesDue, rulesOf, scopeTargets, scopeText, watchKeys, whenText } from '../src/rules';
 import { cleanUuid, isDay, isJpeg, LibPhoto, photoBlobId, photoBrief, photosToAdd } from '../src/photos';
@@ -52,7 +54,7 @@ async function loadAll(env: Env): Promise<{ recs: Rec[]; kinds: Map<string, Kind
   const rows = (await env.DB.prepare("SELECT type, doc FROM docs WHERE type IN ('rec', 'kind', 'settings')").all()).results as { type: string; doc: string }[];
   const defs = new Map<string, Kind>(builtinKinds().map(k => [k.id, k])), kinds = new Map(defs), recs: Rec[] = [], gone: Rec[] = []; let hol: [string, string][] = HOL as any, settings: Partial<Settings> | null = null;
   // 저장된 기본 종류에는 새 판에서 생긴 속성(메모의 단계 따위)을 채워 준다. 화면의 mergeBuiltin과 같은 일이다
-  const fill = (d: Kind): Kind => { const def = defs.get(d.id); if (!def || !Array.isArray(d.props)) return d; const add = def.props.filter(p => !d.props.some(x => x.key === p.key) && !d.gone?.includes(p.key)); return add.length ? { ...d, props: [...d.props, ...add] } : d; }; // 사용자가 지운 기본 속성(gone)은 채우지 않는다
+  const fill = (d: Kind): Kind => { const def = defs.get(d.id); if (!def || !Array.isArray(d.props)) return d; const add = def.props.filter(p => !d.props.some(x => x.key === p.key) && !d.gone?.includes(p.key)); return add.length || d.group !== def.group ? { ...d, group: def.group, props: [...d.props, ...add] } : d; }; // 묶음은 새 판의 정의를 따른다(가계부를 생활로 옮김, 2026-12-01) // 사용자가 지운 기본 속성(gone)은 채우지 않는다
   // 업무 공간의 종류는 새 판에서 생긴 속성과 상태(기다리는 상대, 요청한 날, 회신 대기)만 채운다. 화면의 store.ts와 같은 일이다
   const wdefs = new Map(workKinds(0).map(k => [k.id, k]));
   for (const r of rows) { const d = JSON.parse(r.doc); if (r.type === 'rec') { if (d.deleted) gone.push(d); else recs.push(d); } else if (r.type === 'kind') kinds.set(d.id, wdefs.has(d.id) ? upgradeWorkKind(d, wdefs.get(d.id)) : fill(d)); else { settings = d; if (d.holidays) hol = d.holidays; } }
@@ -371,11 +373,12 @@ async function callTool(env: Env, name: string, a: any): Promise<ToolOut> {
   if (name === 'set_cover') { const r = recs.find(x => x.id === a.id); if (!r) throw new Error('그 id의 기록이 없습니다.'); return setCover(env, r, kinds.get(r.kind), String(a.image_url || '')); }
   if (name === 'day_footprint') {
     const d = a.date || kstToday(), day = (t: number) => new Date(t + 9 * 3600 * 1000).toISOString().slice(0, 10);
-    const mine = recs.filter(r => !['todo', 'chore', 'stress', 'food', 'shop', 'recipe', 'focus', 'inbox'].includes(r.kind) && (r.props.date === d || (!r.sample && day(r.createdAt) === d)));
+    const mine = recs.filter(r => !['todo', 'chore', 'stress', 'food', 'shop', 'recipe', 'focus', 'inbox', 'event'].includes(r.kind) && (r.props.date === d || (!r.sample && day(r.createdAt) === d)));
     const money = mine.filter(r => r.kind === 'money'), spent = money.filter(r => r.props.flow !== '수입').reduce((s, r) => s + (Number(r.props.amount) || 0), 0);
     const tk = kinds.get('todo')!, lastT = tk.props.find(p => p.key === 'status')!.options!.slice(-1)[0];
     return JSON.stringify({ 날짜: d, 남긴기록: mine.filter(r => r.kind !== 'money').map(r => brief(r, kinds, titleOf)), 쓴돈: { 합계: spent, 내역: money.map(r => ({ 내용: r.title, 금액: r.props.amount, 구분: r.props.flow, 분류: r.props.cat })) },
       핵심3가지: focusBrief(coreOf(recs.filter(r => r.kind === 'focus'), d)),
+      일정: recs.filter(r => r.kind === 'event' && r.props.date === d).sort((a, b) => String(a.props.slot || '').localeCompare(String(b.props.slot || ''))).map(r => ({ 제목: r.title, 시간: r.props.slot || '종일', 장소: r.props.place || null, 만난사람: r.props.people || [] })),
       할일: recs.filter(r => r.kind === 'todo' && r.props.date === d).map(r => ({ 제목: r.title, 상태: r.props.status, 완료: r.props.status === lastT })),
       집안일: recs.filter(r => r.kind === 'chore' && !r.props.paused && (r.props.last === d || (r.props.date && r.props.date <= d))).map(r => ({ 제목: r.title, 위치: r.props.loc, 마친날: r.props.last === d ? d : null, 밀린횟수: stackCount(r.props, d, holidays) })) }, null, 1);
   }
@@ -750,6 +753,58 @@ async function agendaFetch(env: Env): Promise<Response> {
     return json({ agenda: doc, count: doc.events.length, tools: out.used || [], visible: out.visible || [], blocked: (out.blocked || []).length, called: out.called || [], denied: out.denied || [] });
   } catch { return json({ error: '클로드 다리가 꺼져 있어 달력 일정을 가져오지 못했습니다.' }, 503); }
 }
+/* ---------- 기간의 달력 일정 읽기(캘린더 화면, 2026-12-01) ----------
+   캘린더 화면의 「구글 캘린더 다시 불러오기」가 보는 기간(6주까지)을 한 번에 읽는다. 설정에서 달력을 켰을 때만 다리로 넘기고, 다리는 하루 가져오기와 같이 일정 목록 도구만 허락한다.
+   도구 없이 뽑은 JSON을 여기서 검사하고(기간 밖의 날짜, 형식이 틀린 시간은 버린다) 날짜마다 하나씩 저장한다(일정이 없는 날도 빈 묶음). 읽지 못하면 앞서 읽은 것을 그대로 둔다. 자동으로 되풀이하지 않는다 */
+async function agendaRange(req: Request, env: Env): Promise<Response> {
+  const a: any = await req.json().catch(() => ({})), from = String(a?.from || ''), to = String(a?.to || '');
+  if (!isDay(from) || !isDay(to) || to < from) return json({ error: '기간이 맞지 않습니다' }, 400);
+  if (rangeDays(from, to) > RANGE_MAX) return json({ error: `한 번에 ${RANGE_MAX / 7}주까지 읽을 수 있습니다` }, 400);
+  const row = await env.DB.prepare("SELECT doc FROM docs WHERE type = 'settings' LIMIT 1").first(), p = prefsOf(row ? JSON.parse(row.doc as string) : null);
+  if (!p.connect.calendar) return json({ skipped: true, note: '설정에서 달력 연결이 꺼져 있습니다' });
+  try {
+    const res = await fetch(bridgeUrl(env) + '/agenda', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (env.TOKEN || 'dev') }, body: JSON.stringify({ prompt: agendaRangePrompt(from, to) }) });
+    if (res.status === 404) return json({ error: '클로드 다리가 예전 버전입니다. 결 앱을 껐다가 다시 켜면 달력 일정을 읽을 수 있습니다.' }, 502);
+    const out: any = await res.json().catch(() => ({})), got = res.ok && out.ok ? agendaRangeFromAnswer(out.json, from, to) : { error: String(out.text || '달력 일정을 읽지 못했습니다') };
+    if ('error' in got) return json({ error: got.error, tools: out.used || [] }, 502);
+    const now = Date.now(), docs: Agenda[] = got.days.map(d => ({ date: d.date, at: now, updatedAt: now, events: d.events, ...(d.allDay.length ? { allDay: d.allDay } : {}) }));
+    await upsert(env, docs.map(d => ({ type: 'agenda', id: d.date, doc: d, updatedAt: now })));
+    return json({ days: docs, count: docs.reduce((n, d) => n + d.events.length + (d.allDay?.length || 0), 0), dropped: got.dropped, tools: out.used || [], visible: out.visible || [], blocked: (out.blocked || []).length, called: out.called || [], denied: out.denied || [] });
+  } catch { return json({ error: '클로드 다리가 꺼져 있어 달력 일정을 읽지 못했습니다. 맥에서 결 앱을 켜면 읽을 수 있습니다.' }, 503); }
+}
+
+/* ---------- 구글 캘린더로 보내기(2026-12-01, 사용자가 요청해 처음으로 연 쓰기 범위) ----------
+   화면에서 사용자가 확인 창의 보내기를 누른 요청만 받는다. 자동화, 규칙, 클로드 요청의 표시(auto, rule, job, via)가 붙은 요청과 확인 표시(confirm)가 없는 요청은 거절한다.
+   설정의 connect.calendarWrite(달력 읽기와 따로, 기본 꺼짐)가 켜져 있어야 하고, 값의 형식과 길이를 검사한다(gcal.ts의 cleanSend). 다리에 넘기는 것은 제목, 날짜, 시간, 장소뿐이다.
+   한 기록은 한 번만 보낸다(숨은 값 gcal). 다리는 이 일에서 구글 캘린더의 일정 만들기 도구 하나만 허락한다. 기록의 본문과 다른 속성은 보내지 않는다 */
+const sendingNow = new Set<string>();
+async function calendarSend(req: Request, env: Env): Promise<Response> {
+  const a: any = await req.json().catch(() => null);
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return json({ error: '요청을 읽지 못했습니다' }, 400);
+  if (a.auto || a.rule || a.job || a.via) return json({ error: '자동화, 규칙, 클로드 요청으로는 구글 캘린더에 보낼 수 없습니다. 화면에서 직접 보내 주세요.' }, 403);
+  if (a.confirm !== true) return json({ error: '확인 창에서 보내기를 눌러 주세요' }, 400);
+  const row = await env.DB.prepare("SELECT doc FROM docs WHERE type = 'settings' LIMIT 1").first(), p = prefsOf(row ? JSON.parse(row.doc as string) : null);
+  if (!p.connect.calendarWrite) return json({ error: '설정의 달력과 메일에서 구글 캘린더로 보내기를 켜 주세요.', off: true }, 403);
+  const id = typeof a.id === 'string' ? a.id : '', recRow = id ? await env.DB.prepare("SELECT doc FROM docs WHERE type = 'rec' AND id = ?1").bind(id).first() : null, rec: Rec | null = recRow ? JSON.parse(recRow.doc as string) : null;
+  if (!rec || rec.deleted || ['ask', 'stress', 'inbox'].includes(rec.kind)) return json({ error: '보낼 기록을 찾지 못했습니다. 동기화가 끝난 뒤 다시 보내 주세요.' }, 404);
+  const had = sentOf(rec.props?.gcal); if (had) return json({ error: '이미 구글 캘린더로 보낸 기록입니다', already: true, gcal: had }, 409);
+  const c = cleanSend(a); if ('error' in c) return json({ error: c.error }, 400);
+  if (sendingNow.has(id)) return json({ error: '이 기록을 보내는 중입니다' }, 409);
+  sendingNow.add(id);
+  try {
+    const res = await fetch(bridgeUrl(env) + '/calendar/create', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (env.TOKEN || 'dev') }, body: JSON.stringify({ event: c.value }) });
+    if (res.status === 404) return json({ error: '클로드 다리가 예전 버전입니다. 결 앱을 껐다가 다시 켜면 보낼 수 있습니다.' }, 502);
+    const out: any = await res.json().catch(() => ({}));
+    if (!res.ok || !out.ok) return json({ error: String(out.text || '구글 캘린더에 일정을 만들지 못했습니다'), ...(out.missing ? { missing: true } : {}), ...(out.noTool ? { noTool: true } : {}), tools: out.used || [] }, 502);
+    const got = gcalFromAnswer(out.json); if ('error' in got) return json({ error: got.error, tools: out.used || [] }, 502);
+    // 보낸 사이에 기록이 바뀌었을 수 있어 다시 읽고 숨은 값만 더한다
+    const now = Date.now(), fresh = await env.DB.prepare("SELECT doc FROM docs WHERE type = 'rec' AND id = ?1").bind(id).first(), cur: Rec = fresh ? JSON.parse(fresh.doc as string) : rec;
+    const gcal: Sent = { id: got.id, link: got.link || dayLink(c.value.date), at: now, day: c.value.date, from: c.value.from, to: c.value.to, title: c.value.title, rd: whenKey(cur.props || {}) };
+    await upsert(env, [{ type: 'rec', id, doc: { ...cur, props: { ...cur.props, gcal }, updatedAt: now }, updatedAt: now }]);
+    return json({ gcal, ...(out.twice ? { twice: true } : {}), tools: out.used || [], visible: out.visible || [], blocked: (out.blocked || []).length, called: out.called || [], denied: out.denied || [] });
+  } catch { return json({ error: '클로드 다리가 꺼져 있어 보내지 못했습니다. 맥에서 결 앱을 켜면 보낼 수 있습니다.' }, 503); }
+  finally { sendingNow.delete(id); }
+}
 async function focusToday(env: Env): Promise<Response> {
   const { recs, kinds, settings } = await loadAll(env), T = kstToday(), p = prefsOf(settings), all = recs.filter(r => r.kind === 'focus');
   if (!focusOn(kinds, p.hidden)) return json({ made: 0, note: '할 일을 메뉴에서 꺼 두어 제안하지 않습니다' });
@@ -759,7 +814,7 @@ async function focusToday(env: Env): Promise<Response> {
   const y = new Date(Date.parse(T) - 86400000).toISOString().slice(0, 10);
   try {
     // 시간대까지 정한다: 오늘 달력에서 가져온 일정이 있으면 그 시간을 피하고, 지금 시각 뒤로 잡는다
-    const busy = p.connect.calendar ? (await agendaGet(env, T))?.events || [] : [], nowMin = kstMinutes(), range = dayRange(p.focus.hours, busy, nowMin);
+    const busy = [...(p.connect.calendar ? (await agendaGet(env, T))?.events || [] : []), ...eventSpans(recs.filter(r => r.kind === 'event'), T)], nowMin = kstMinutes(), range = dayRange(p.focus.hours, busy, nowMin);
     const res = await fetch(bridgeUrl(env) + '/json', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (env.TOKEN || 'dev') }, body: JSON.stringify({ prompt: focusPrompt(cands, { today: T, hours: p.focus.hours, yesterday: coreOf(all, y), busy, now: nowMin, until: range.to }) }) });
     if (res.status === 404) return json({ error: '클로드 다리가 예전 버전입니다. 결 앱을 껐다가 다시 켜면 제안을 받을 수 있습니다.' }, 502);
     const out: any = await res.json(); if (!res.ok || !out.ok) return json({ error: String(out.text || '제안을 받지 못했습니다') }, 502);
@@ -921,6 +976,8 @@ export default {
     if (path === '/api/dinner' && req.method === 'POST') { const a: any = await req.json().catch(() => ({})); return dinnerToday(env, !!a.again); }
     if (path === '/api/focus' && req.method === 'POST') return focusToday(env);
     if (path === '/api/agenda' && req.method === 'POST') return agendaFetch(env);
+    if (path === '/api/agenda/range' && req.method === 'POST') return agendaRange(req, env);
+    if (path === '/api/calendar/send' && req.method === 'POST') return calendarSend(req, env);
     if (path === '/api/meeting' && req.method === 'POST') return meetingTidy(req, env);
     if (path === '/api/relate' && req.method === 'POST') return relate(req, env);
     if (path === '/api/ingest/plan' && req.method === 'POST') return ingestPlanApi(req, env);

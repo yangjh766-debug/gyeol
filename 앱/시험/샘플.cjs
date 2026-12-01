@@ -73,13 +73,40 @@ const page = () => `<!doctype html><html><head><meta charset="utf-8"><meta name=
     if (tourOnly) { open.push({ p, name, ctx }); return; }
     const n = await p.evaluate(() => document.querySelectorAll('.nav .n').length);
     if (!narrow && !n) errs.push(name + ': 샘플 데이터가 채워지지 않았습니다');
-    for (const [r, label] of [['today', '오늘'], ['k/movie', '영화'], ['k/todo', '할일'], ['k/money', '가계부'], ['k/chore', '집안일'], ['k/food', '재료'], ['k/shop', '장보기'], ['k/recipe', '레시피'], ['insights', '인사이트'], ['settings', '설정']]) {
-      if (name === '샘플_넓은_어두운' && r !== 'k/movie') continue; if (name.includes('아이패드') && !['today', 'k/todo', 'k/money', 'k/food', 'k/shop', 'k/recipe', 'insights', 'settings'].includes(r)) continue;
+    for (const [r, label] of [['today', '오늘'], ['k/movie', '영화'], ['k/todo', '할일'], ['k/money', '가계부'], ['k/chore', '집안일'], ['k/food', '재료'], ['k/shop', '장보기'], ['k/recipe', '레시피'], ['insights', '인사이트'], ['calendar', '캘린더'], ['settings', '설정']]) {
+      if (name === '샘플_넓은_어두운' && r !== 'k/movie') continue; if (name.includes('아이패드') && !['today', 'k/todo', 'k/money', 'k/food', 'k/shop', 'k/recipe', 'insights', 'calendar', 'settings'].includes(r)) continue;
       await p.evaluate(r => { location.hash = r; }, r); await p.waitForTimeout(600);
       if (r === 'k/movie' && !narrow && scheme === 'light') { await p.evaluate(() => { [...document.querySelectorAll('.seg button')].find(e => e.textContent.trim() === '표')?.click(); }); await p.waitForTimeout(500); await p.evaluate(() => { [...document.querySelectorAll('.bar .tool')].find(e => e.textContent.trim() === '필터')?.click(); }); await p.waitForTimeout(400); }
       await p.screenshot({ path: `${OUT}${name}_${label}.png` });
       const ov = await p.evaluate(() => { const d = document.documentElement, m = document.querySelector('#main'); return [d.scrollWidth - d.clientWidth, m.scrollWidth - m.clientWidth]; });
       if (ov[0] > 0 || ov[1] > 0) errs.push(`${name}_${label}: 가로 넘침 ${ov}`);
+      // 캘린더: 날짜 칸, 기록, 지어낸 달력 일정(샘플 판은 구글 캘린더를 부르지 않고 예시만 보인다)
+      if (r === 'calendar') { const cv = await p.evaluate(() => ({ days: document.querySelectorAll('.cv-d').length, items: document.querySelectorAll('.cv-i, .cv-dots i').length, cal: document.querySelectorAll('.cv-i[data-cal], .cv-dots i[data-cal]').length, bars: document.querySelectorAll('.cv-bar').length }));
+        if (cv.days < 28 || !cv.items || !cv.cal || !cv.bars) errs.push(`${name}_캘린더: 칸이나 기록, 달력 일정의 예시, 여행 막대가 보이지 않습니다 ` + JSON.stringify(cv)); }
+      // 캘린더 2차(2026-12-01): 연도와 월 선택, 주 시간표, 빈 시간을 눌러 새 일정 만들기와 실행 취소, 구글 캘린더 창(샘플에서는 연결하지 않는다)
+      if (r === 'calendar') { const cbad = m => errs.push(`${name}_캘린더 2차: ${m}`), ev = (q, a) => p.evaluate(q, a);
+        await ev(() => document.querySelector('.cv-tb')?.click()); await p.waitForTimeout(300);
+        if (!(await p.$('.pop.mp .mp-m'))) cbad('연도와 월 선택 창이 열리지 않습니다');
+        await p.keyboard.press('ArrowRight'); await p.keyboard.press('Enter'); await p.waitForTimeout(300);
+        const lab = await ev(() => document.querySelector('.cv-tb')?.getAttribute('aria-label') || ''); if (!/2027년 1월/.test(lab)) cbad('화살표와 Enter로 다음 달로 가지 않습니다 ' + lab);
+        await ev(() => [...document.querySelectorAll('.cv-nav .btn')].find(e => e.textContent === '오늘')?.click()); await p.waitForTimeout(300);
+        await ev(() => [...document.querySelectorAll('.head .seg button')].find(e => e.textContent === '주')?.click()); await p.waitForTimeout(600);
+        const tq = await ev(() => ({ cols: document.querySelectorAll('.tq-col').length, strip: document.querySelectorAll('.cv-strip button').length, ev: [...document.querySelectorAll('.tq-b')].some(e => /^일정: 지어낸 저녁 약속/.test(e.getAttribute('aria-label') || '')), cal: document.querySelectorAll('.tq-b[data-cal]').length }));
+        if ((narrow ? tq.strip !== 7 || tq.cols !== 1 : tq.cols !== 7) || !tq.ev || !tq.cal) cbad('주 시간표가 다릅니다 ' + JSON.stringify(tq));
+        const at = await ev(() => { const col = document.querySelector('.tq-col[data-today]') || document.querySelector('.tq-col'), l = [...document.querySelectorAll('.tq-hours span')].find(x => x.textContent === '17시'); if (!col || !l) return null; l.scrollIntoView({ block: 'center' }); return true; });
+        const pt = at && await ev(() => { const col = document.querySelector('.tq-col[data-today]') || document.querySelector('.tq-col'), l = [...document.querySelectorAll('.tq-hours span')].find(x => x.textContent === '17시'), c = col.getBoundingClientRect(), b = l.getBoundingClientRect(); return { x: c.left + c.width / 2, y: b.top + b.height / 2 + 2 }; });
+        if (!pt) cbad('17시 자리를 찾지 못했습니다'); else { await p.mouse.click(pt.x, pt.y); await p.waitForTimeout(500); }
+        if (!(await p.$('.ne'))) cbad('빈 시간을 눌러도 새 일정 창이 열리지 않습니다');
+        else { await p.keyboard.type('샘플 시험 일정'); await ev(() => document.querySelector('.ne .btn.p')?.click()); await p.waitForTimeout(500);
+          const made = () => ev(() => [...document.querySelectorAll('.tq-b')].some(e => /^일정: 샘플 시험 일정, .* 17:00~18:00/.test(e.getAttribute('aria-label') || '')));
+          if (!(await made())) cbad('저장한 일정이 17시 블록으로 보이지 않습니다');
+          await ev(() => [...document.querySelectorAll('.toast button')].find(e => e.textContent.includes('실행 취소'))?.click()); await p.waitForTimeout(400);
+          if (await made()) cbad('실행 취소해도 일정 블록이 남아 있습니다'); }
+        await ev(() => document.querySelector('.cv-gb')?.click()); await p.waitForTimeout(300);
+        const gp = await ev(() => ({ text: document.querySelector('.cv-gp')?.textContent || '', sw: document.querySelectorAll('.cv-gp .sw').length, off: [...document.querySelectorAll('.cv-gp .sw')].every(e => e.disabled) }));
+        if (gp.sw !== 2 || !gp.off || !/샘플에서는 구글 캘린더에 연결하지 않습니다/.test(gp.text)) cbad('구글 캘린더 창이 다릅니다 ' + JSON.stringify(gp).slice(0, 120));
+        await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+        await ev(() => [...document.querySelectorAll('.head .seg button')].find(e => e.textContent === '월')?.click()); await p.waitForTimeout(400); }
     }
     // 요리: 레시피 기록 창, 요리 완료 칸, 클로드를 부르는 버튼은 샘플에서 꺼져 있는지. 설정의 묶음들
     if (name !== '샘플_넓은_어두운') {
@@ -375,8 +402,8 @@ const page = () => `<!doctype html><html><head><meta charset="utf-8"><meta name=
       // 11. 하루 일정표와 넓어진 연결 지도
       { // 오늘 화면의 핵심 3가지 카드: 핵심 일 두 개와 달력 일정 예시 세 개가 블록으로 보이고, 지금 시각의 선이 있다
         await nav('today'); const fc = '.draft[data-card="focus"]', blk = t => `${fc} .tt-b[data-id]`, slotOf = t => p.evaluate(([fc, t]) => [...document.querySelectorAll(`${fc} .tt-b[data-id]`)].find(e => e.querySelector('b').textContent === t)?.querySelector('small').textContent.split(',')[0] || '', [fc, t]);
-        const cnt = await p.evaluate(fc => [document.querySelectorAll(`${fc} .tt-b[data-id]`).length, document.querySelectorAll(`${fc} .tt-b.cal`).length, document.querySelectorAll(`${fc} .tt-now`).length, document.querySelectorAll(`${fc} .tt-act`).length], fc);
-        if (cnt[0] !== 2 || cnt[1] !== 3 || cnt[2] !== 1 || cnt[3] < 2) bad('일정표의 블록, 달력 일정, 지금 시각 선, 실제 시간 띠가 다릅니다 ' + cnt.join());
+        const cnt = await p.evaluate(fc => [document.querySelectorAll(`${fc} .tt-b[data-id]`).length, document.querySelectorAll(`${fc} .tt-b.cal:not(.evr)`).length, document.querySelectorAll(`${fc} .tt-now`).length, document.querySelectorAll(`${fc} .tt-act`).length, document.querySelectorAll(`${fc} .tt-b.evr`).length], fc);
+        if (cnt[0] !== 2 || cnt[1] !== 3 || cnt[2] !== 1 || cnt[3] < 2 || cnt[4] !== 1) bad('일정표의 블록, 달력 일정, 지금 시각 선, 실제 시간 띠, 일정 기록 블록이 다릅니다 ' + cnt.join()); // 일정 기록(지어낸 저녁 약속)도 옮길 수 없는 블록으로 보인다
         if (!/달력 일정의 예시/.test(await p.evaluate(fc => document.querySelector(`${fc} .fx-p`)?.textContent || '', fc))) bad('일정표에 샘플 안내가 없습니다');
         await p.evaluate(fc => document.querySelector(`${fc} .fx-p`).scrollIntoView({ block: 'start' }), fc); await shot('일정표');
         // 키보드: 아래 화살표로 15분 옮기고, Shift와 함께 누르면 길이가 15분 늘어난다. 되돌린다
@@ -451,7 +478,7 @@ const page = () => `<!doctype html><html><head><meta charset="utf-8"><meta name=
         const m1 = await moreOrder(); if (m1.indexOf('생활') > m1.indexOf('작품')) bad('더보기의 묶음 차례가 옆 막대를 따르지 않습니다 ' + m1);
         await click('.nav-b button', '메뉴 편집'); if (!(await has('.side .med-r'))) bad('메뉴 편집을 눌러도 위아래 버튼이 나오지 않습니다');
         await p.focus('.side [aria-label="생활 묶음 아래로 이동"]'); await p.keyboard.press('Enter'); await W(400); await shot('메뉴_편집');
-        await p.focus('.side [aria-label="운동 위로 이동"]'); await p.keyboard.press('Enter'); await W(300); const kr = await p.evaluate(() => [...document.querySelectorAll('.side .ng[data-g="생활"] .med-r')].map(e => e.dataset.kid).join()); if (!/^workout,chore/.test(kr)) bad('키보드로 종류 순서가 바뀌지 않습니다 ' + kr);
+        await p.focus('.side [aria-label="운동 위로 이동"]'); await p.keyboard.press('Enter'); await W(300); const kr = await p.evaluate(() => [...document.querySelectorAll('.side .ng[data-g="생활"] .med-r')].map(e => e.dataset.kid).join()); if (!/^event,money,workout,chore/.test(kr)) bad('키보드로 종류 순서가 바뀌지 않습니다 ' + kr); // 생활 묶음: 일정, 가계부, 집안일, 운동, 여행(2026-12-01)
         await p.focus('.side [aria-label="운동 아래로 이동"]'); await p.keyboard.press('Enter'); await click('.nav-b button', '완료');
       } else if (narrow) {
         await click('.head .btn', '메뉴 편집'); await click('.med-gh [aria-label="생활 묶음 위로 이동"]', null); await W(400);

@@ -62,7 +62,7 @@ const firstOpt = (k: Kind | undefined) => k?.props.find(p => p.key === 'status' 
 // 다음 할 일의 본문: 체크 목록은 모두 체크하지 않은 상태로 되돌린다(매주 보고의 점검표가 다시 빈 칸으로 시작한다)
 export const resetChecks = (body: string): string => body.replace(/^([ \t]*[-*+][ \t]+)\[[xX]\]/gm, '$1[ ]');
 // 다음 할 일로 가져가지 않는 숨은 값: 완료와 이어진 값, 다른 기록과의 짝(회의록, 원래 기록, 관계 제안)
-const DROP = ['repNext', 'meet', 'fromRec', 'sug', 'sugNo', 'auto', 'noAuto', 'pick', 'by'];
+const DROP = ['repNext', 'meet', 'fromRec', 'sug', 'sugNo', 'auto', 'noAuto', 'pick', 'by', 'gcal']; // gcal: 구글 캘린더로 보낸 표시는 다음 할 일에 가져가지 않는다
 export interface Follow { add?: { title: string; body: string; props: Record<string, any> }; date?: string; drop?: true }
 // 기록 하나가 o에서 n으로 바뀔 때 할 일: 완료로 바뀌었고 아직 다음 할 일이 없으면 만들고(add), 완료를 되돌렸고 다음 할 일을 아직 건드리지 않았으면 지운다(drop).
 // next: 이 기록이 전에 만든 다음 할 일(지웠거나 없으면 null). 다음 날짜는 기한과 오늘 중 늦은 날의 뒤에서 찾는다(밀린 일을 늦게 끝내도 지난 날짜로 만들지 않는다)

@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Rec } from './model';
 import { focusDone, minText } from './focus';
 import { actualSpans, Block, blockTag, CalEvent, clashes, dayRange, eventBlocks, eventOf, groupRoutines, hm, lanes, moveTo, planOf, resizeTo, shiftPatch, slotPatch, slotText, snap, Span, STEP } from './plan';
-import { Ck, Ico } from './ui';
+import { Ck, Ico, openRec } from './ui';
 import { batchEdit, delRec, showToast } from './store';
 import { parseSlot } from './focus';
 import { Select } from './inputs';
@@ -100,6 +100,9 @@ export function DayPlan({ items, events = [], hours, now = null, acts, onOpen }:
         {hoursList.slice(0, -1).map(h => <i key={h} className="tt-line" style={{ top: pct(h) }} />)}
         {all.map(b => { const l = lane.get(b.id) || { col: 0, cols: 1 }, r = byId.get(b.id), run = acts?.running === b.id, cur = !b.fixed && now != null && !b.done && b.state !== '미완료' && b.from <= now && now < b.to, len = b.to - b.from;
           const style = { top: pct(b.from), height: `${len / total * 100}%`, left: `calc((100% - var(--actw)) * ${l.col / l.cols} + 3px)`, width: `calc((100% - var(--actw)) / ${l.cols} - 6px)` };
+          // 결 앱의 일정 기록: 옮길 수 없는 블록이고 누르면 그 기록 창이 열린다
+          if (b.fixed && b.id.startsWith('ev:')) return <div key={b.id} className="tt-b cal evr" style={style} role="button" tabIndex={0} aria-label={`일정: ${b.title}, ${slotText(b.from, b.to)}. 누르면 기록 창이 열립니다`} title={`${b.title}, ${slotText(b.from, b.to)}`} {...(len <= 30 ? { 'data-short': '' } : {})}
+            onClick={() => openRec(b.id.slice(3))} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRec(b.id.slice(3)); } }}><b>{b.title}</b><small>일정, {slotText(b.from, b.to)}</small></div>;
           if (b.fixed) return acts?.meet ? <div key={b.id} className="tt-b cal" data-cal={b.id} style={style} role="button" tabIndex={0} aria-haspopup="dialog" aria-expanded={pick === b.id} aria-label={`달력 일정: ${b.title}, ${slotText(b.from, b.to)}. 누르면 회의록을 만들 수 있습니다`} title={`${b.title}, ${slotText(b.from, b.to)}`} {...(len <= 30 ? { 'data-short': '' } : {})}
               onClick={() => setPick(pick === b.id ? null : b.id)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPick(pick === b.id ? null : b.id); } }}><b>{b.title}</b><small>{slotText(b.from, b.to)}</small></div>
             : <div key={b.id} className="tt-b cal" style={style} aria-label={`달력 일정: ${b.title}, ${slotText(b.from, b.to)}`} title={`${b.title}, ${slotText(b.from, b.to)}`} {...(len <= 30 ? { 'data-short': '' } : {})}><b>{b.title}</b><small>{slotText(b.from, b.to)}</small></div>;

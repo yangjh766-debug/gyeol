@@ -5,7 +5,10 @@
 // 예외는 둘이다. 레시피의 링크를 읽는 일(서버가 web 표시를 붙인 요청)에만 웹 페이지 읽기(WebFetch)를 더 허락한다.
 // 설정에서 달력이나 메일을 켠 일기 초안과 돌아보기(서버가 ext 표시를 붙인 요청)에만 이 맥의 Claude 계정에 연결된 구글 캘린더와 지메일의 읽기 도구를 허락한다.
 // 하루 일정표에 달력 일정을 가져오는 일(/agenda. 서버가 설정에서 달력을 켰을 때만 보낸다)에는 달력의 일정 목록 읽기 도구만 허락하고, 결 도구와 웹 검색도 주지 않는다.
+// 셋째 예외(2026-12-01, 사용자 요청): 화면에서 사용자가 확인하고 누른 「구글 캘린더로 보내기」(/calendar/create)에만 구글 캘린더의 일정 만들기 도구(create_event) 하나를 허락한다.
+// 이 일에는 결 도구, 웹 검색, 고치기와 지우기와 초대 응답 도구, 메일, 드라이브, 다른 연결의 도구를 주지 않는다. 제목, 날짜, 시간, 장소만 받아 지시문을 여기서 만든다(src/gcal.ts).
 // 쓰기, 보내기, 지우기 도구와 다른 연결(MCP)의 도구는 그때에도 이름을 하나하나 적어 막는다. 파일과 명령 도구는 어떤 일에도 허락하지 않는다.
+// 도구를 고르는 계산은 src/bridgetools.ts에 있고 logic.test.ts로 시험한다.
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,6 +17,8 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanDir, cleanUuid, dayQuery, fileQuery, FULL_MAX, isJpeg, libRange, pickPreview, rowsToPhotos, THUMB_MAX } from '../src/photos.ts';
 import { copyBackup, ICLOUD_DIR, makeBackup } from './백업.mjs';
+import { agendaTools, createTools, READ_TOOLS, splitTools as pickTools, strays } from '../src/bridgetools.ts';
+import { cleanSend, gcalPrompt } from '../src/gcal.ts';
 
 const PORT = Number(process.env.JACHWI_BRIDGE_PORT) || 8790, SERVER = (process.env.JACHWI_URL || 'http://127.0.0.1:8787').replace(/\/$/, ''), TOKEN = process.env.JACHWI_TOKEN || 'dev';
 const MODEL = process.env.JACHWI_MODEL || 'sonnet', CHECK_MODEL = process.env.JACHWI_CHECK_MODEL || 'opus', LIMIT = 240000;
@@ -40,10 +45,10 @@ const MCP = JSON.stringify({ mcpServers: { jachwi: { type: 'http', url: SERVER +
    허락할 읽기 도구만 --allowedTools에 적고 나머지 연결 도구(쓰기, 보내기, 지우기, 다른 연결의 도구)는 전부 --disallowedTools에 이름으로 적어 막는다(막는 쪽이 허락보다 우선한다).
    허락하지 않은 것은 묻지 않고 거절되게 하고(--permission-mode dontAsk), 메일의 글이 웹 검색으로 새지 않게 이 일에서는 웹 검색도 뺀다. */
 const READ = {
-  calendar: (process.env.JACHWI_CAL_TOOLS || 'list_events,get_event,list_calendars,search_events').split(',').map(x => x.trim()).filter(Boolean),
-  mail: (process.env.JACHWI_MAIL_TOOLS || 'search_threads').split(',').map(x => x.trim()).filter(Boolean), // 제목과 보낸 사람을 주는 찾기 도구만. 본문을 여는 도구는 허락하지 않는다
+  calendar: (process.env.JACHWI_CAL_TOOLS || READ_TOOLS.calendar.join(',')).split(',').map(x => x.trim()).filter(Boolean),
+  mail: (process.env.JACHWI_MAIL_TOOLS || READ_TOOLS.mail.join(',')).split(',').map(x => x.trim()).filter(Boolean), // 제목과 보낸 사람을 주는 찾기 도구만. 본문을 여는 도구는 허락하지 않는다
 };
-const SERVER_OF = { calendar: /^mcp__claude_ai_.*Calendar__/i, mail: /^mcp__claude_ai_.*Gmail__/i }, EXT_NAME = { calendar: '달력', mail: '메일' };
+const EXT_NAME = { calendar: '달력', mail: '메일' };
 let seen = null;
 // 지금 보이는 도구 이름들. 화면 없는 실행의 첫 줄(init)에 적혀 나온다. 30분 동안은 다시 묻지 않는다
 async function seenTools() {
@@ -52,12 +57,8 @@ async function seenTools() {
   for (const line of String(c.out).split('\n')) { try { const j = JSON.parse(line); if (j.type === 'system' && j.subtype === 'init' && Array.isArray(j.tools)) { seen = { at: Date.now(), tools: j.tools.map(String) }; return seen.tools; } } catch { /* 다른 줄은 넘긴다 */ } }
   return null;
 }
-// 허락할 읽기 도구(allow), 이름으로 막을 나머지 연결 도구(deny), 찾지 못한 것(missing)
-function splitTools(tools, ext) {
-  const allow = [], missing = [];
-  for (const x of ext) { const hit = tools.filter(t => SERVER_OF[x].test(t) && READ[x].includes(t.split('__').pop())); if (hit.length) allow.push(...hit); else missing.push(x); }
-  return { allow, missing, deny: tools.filter(t => t.startsWith('mcp__') && !t.startsWith('mcp__jachwi__') && !allow.includes(t)) };
-}
+// 허락할 읽기 도구(allow), 이름으로 막을 나머지 연결 도구(deny), 찾지 못한 것(missing). 계산은 src/bridgetools.ts
+const splitTools = (tools, ext) => pickTools(tools, ext, READ);
 
 async function runClaude(job, again = false) {
   const target = job.targetId ? `대상 기록: "${job.targetTitle}" (종류: ${job.targetKind}, id: ${job.targetId})\n` : '';
@@ -105,9 +106,8 @@ async function runClaude(job, again = false) {
    나머지 연결 도구를 이름으로 막고, 실행의 첫 줄에서 허락하지 않은 도구가 하나라도 보이면 일을 시작하기 전에 멈춘다. 기록을 고칠 길이 없고 JSON 하나만 돌려준다. */
 const AGENDA_TOOLS = (process.env.JACHWI_AGENDA_TOOLS || 'list_events,list_calendars').split(',').map(x => x.trim()).filter(x => READ.calendar.includes(x));
 async function runAgenda(prompt, again = false) {
-  const tools = await seenTools(), allow = (tools || []).filter(t => SERVER_OF.calendar.test(t) && AGENDA_TOOLS.includes(t.split('__').pop()));
-  if (!allow.some(t => t.endsWith('__list_events'))) return { ok: false, missing: true, text: '달력 연결을 찾지 못했습니다. 이 맥의 Claude Code에 구글 캘린더 커넥터가 연결되어 있는지 확인해 주세요.' };
-  const deny = tools.filter(t => t.startsWith('mcp__') && !allow.includes(t));
+  const tools = await seenTools(), { allow, deny, ok } = agendaTools(tools || [], AGENDA_TOOLS);
+  if (!ok) return { ok: false, missing: true, text: '달력 연결을 찾지 못했습니다. 이 맥의 Claude Code에 구글 캘린더 커넥터가 연결되어 있는지 확인해 주세요.' };
   // 도구 목록을 받을 때와 같은 설정(--mcp-config)으로 불러 보이는 도구가 달라지지 않게 한다. 결 도구는 허락하지 않고 다른 연결 도구와 함께 이름으로 막는다(위의 deny).
   // 막지 못한 도구가 하나라도 보이면(결 도구 포함) 아래에서 일을 시작하기 전에 멈춘다
   const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--model', MODEL, '--mcp-config', MCP, '--tools', '', '--allowedTools', ...allow, ...(deny.length ? ['--disallowedTools', ...deny] : []), '--permission-mode', 'dontAsk', '--no-session-persistence', '--disable-slash-commands'];
@@ -115,7 +115,7 @@ async function runAgenda(prompt, again = false) {
     const child = spawn('claude', args, { cwd: work, stdio: ['ignore', 'pipe', 'pipe'] }); let out = '', err = '', visible = null, stray = null;
     const timer = setTimeout(() => child.kill('SIGTERM'), 150000);
     child.stdout.on('data', d => { out += d;
-      if (!visible && out.includes('"subtype":"init"')) for (const line of out.split('\n')) { try { const j = JSON.parse(line); if (j.type === 'system' && j.subtype === 'init') { visible = (j.tools || []).map(String); const bad = visible.filter(t => !allow.includes(t)); if (bad.length) { stray = bad; child.kill('SIGTERM'); } } } catch { /* 아직 다 오지 않은 줄 */ } } });
+      if (!visible && out.includes('"subtype":"init"')) for (const line of out.split('\n')) { try { const j = JSON.parse(line); if (j.type === 'system' && j.subtype === 'init') { visible = (j.tools || []).map(String); const bad = strays(visible, allow); if (bad.length) { stray = bad; child.kill('SIGTERM'); } } } catch { /* 아직 다 오지 않은 줄 */ } } });
     child.stderr.on('data', d => { err += d; });
     child.on('error', e => { clearTimeout(timer); resolve({ ok: false, text: 'Claude Code를 실행하지 못했습니다. 이 맥에 Claude Code가 깔려 있고 로그인되어 있는지 확인해 주세요. (' + e.message + ')' }); });
     child.on('close', code => { clearTimeout(timer); if (stray) return resolve({ stray });
@@ -129,6 +129,36 @@ async function runAgenda(prompt, again = false) {
   if (!res.stray) return res;
   console.log(`${stamp()} 허락하지 않은 도구가 보여 멈췄습니다: ${res.stray.slice(0, 5).join(', ')}`); seen = null;
   return again ? { ok: false, text: '달력을 안전하게 열 수 없어 일정을 가져오지 않았습니다.' } : runAgenda(prompt, true);
+}
+
+/* ---------- 구글 캘린더로 보내기(2026-12-01, 사용자 요청): 일정 하나를 만든다 ----------
+   서버가 설정과 값을 검사해 넘긴 일(제목, 날짜, 시간, 장소)만 받고, 다리도 같은 검사(cleanSend)를 한 번 더 한다. 지시문은 여기서 값으로 만든다(gcalPrompt).
+   허락하는 것은 구글 캘린더 커넥터의 일정 만들기 도구 하나뿐이다. 지금 보이는 도구 이름을 모두 받아 그 하나 말고는 결 도구까지 전부 이름으로 막고,
+   실행의 첫 줄에서 허락하지 않은 도구가 하나라도 보이면 일을 시작하기 전에 멈춘다. 만들기 도구를 부르지 않고 낸 답은 믿지 않는다 */
+const CREATE_MISSING = { connector: '구글 캘린더 연결을 찾지 못했습니다. 이 맥의 Claude Code에 구글 캘린더 커넥터가 연결되어 있는지 확인해 주세요.', tool: '구글 캘린더 커넥터에 일정 만들기 도구가 보이지 않습니다. claude.ai의 커넥터 설정에서 구글 캘린더의 쓰기 권한을 확인해 주세요.', many: '구글 캘린더의 일정 만들기 도구가 둘 이상 보여 어느 달력에 만들지 정할 수 없습니다. 커넥터를 하나만 연결해 주세요.' };
+async function runCreate(event, again = false) {
+  const c = cleanSend(event); if (c.error) return { ok: false, text: c.error };
+  const tools = await seenTools(); if (!tools) return { ok: false, text: 'Claude Code의 도구 목록을 받지 못했습니다. 이 맥에 Claude Code가 깔려 있고 로그인되어 있는지 확인해 주세요.' };
+  const { allow, deny, why } = createTools(tools);
+  if (why) return { ok: false, ...(why === 'connector' ? { missing: true } : { noTool: true }), text: CREATE_MISSING[why] };
+  const args = ['-p', gcalPrompt(c.value), '--output-format', 'stream-json', '--verbose', '--model', MODEL, '--mcp-config', MCP, '--tools', '', '--allowedTools', ...allow, ...(deny.length ? ['--disallowedTools', ...deny] : []), '--permission-mode', 'dontAsk', '--no-session-persistence', '--disable-slash-commands'];
+  const res = await new Promise(resolve => {
+    const child = spawn('claude', args, { cwd: work, stdio: ['ignore', 'pipe', 'pipe'] }); let out = '', err = '', visible = null, stray = null;
+    const timer = setTimeout(() => child.kill('SIGTERM'), 150000);
+    child.stdout.on('data', d => { out += d;
+      if (!visible && out.includes('"subtype":"init"')) for (const line of out.split('\n')) { try { const j = JSON.parse(line); if (j.type === 'system' && j.subtype === 'init') { visible = (j.tools || []).map(String); const bad = strays(visible, allow); if (bad.length) { stray = bad; child.kill('SIGTERM'); } } } catch { /* 아직 다 오지 않은 줄 */ } } });
+    child.stderr.on('data', d => { err += d; });
+    child.on('error', e => { clearTimeout(timer); resolve({ ok: false, text: 'Claude Code를 실행하지 못했습니다. 이 맥에 Claude Code가 깔려 있고 로그인되어 있는지 확인해 주세요. (' + e.message + ')' }); });
+    child.on('close', code => { clearTimeout(timer); if (stray) return resolve({ stray });
+      const lines = out.split('\n').map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean), j = lines.filter(x => x.type === 'result').pop(), data = j && !j.is_error ? firstJson(String(j.result || '')) : null;
+      const calls = lines.filter(x => x.type === 'assistant').flatMap(x => (x.message?.content || []).filter(c => c.type === 'tool_use').map(c => String(c.name))), made = calls.filter(t => allow.includes(t)).length;
+      const info = { used: allow, visible: visible || [], blocked: deny, called: [...new Set(calls)], denied: ((j && j.permission_denials) || []).map(d => String(d.tool_name || '')), ...(made > 1 ? { twice: true } : {}) };
+      if (data && !data.오류 && !made) return resolve({ ok: false, text: '일정 만들기 도구를 부르지 않고 답해 만든 것으로 보지 않았습니다. 구글 캘린더를 확인한 뒤 다시 보내 주세요.', ...info });
+      resolve(data ? { ok: true, json: data, ...info } : { ok: false, text: code === null ? '구글 캘린더에 보내는 데 시간이 너무 오래 걸려 멈췄습니다. 구글 캘린더에 일정이 생겼는지 확인해 주세요.' : '구글 캘린더의 답을 읽지 못했습니다. ' + String((j && j.result) || err || '').trim().slice(0, 200), ...info }); });
+  });
+  if (!res.stray) return res;
+  console.log(`${stamp()} 허락하지 않은 도구가 보여 멈췄습니다: ${res.stray.slice(0, 5).join(', ')}`); seen = null;
+  return again ? { ok: false, text: '구글 캘린더를 안전하게 열 수 없어 보내지 않았습니다.' } : runCreate(event, true);
 }
 
 /* ---------- 하루 한 문제: 코덱스가 내고 클로드가 검산한다 ---------- */
@@ -257,7 +287,7 @@ http.createServer((req, res) => {
   const send = (code, data) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(data)); };
   if (req.method === 'GET' && req.url === '/health') return send(200, { ok: true });
   if ((req.headers.authorization || '') !== 'Bearer ' + TOKEN) return send(401, { error: '비밀번호가 맞지 않습니다' });
-  if (req.method !== 'POST' || !['/run', '/quiz', '/dinner', '/json', '/agenda', '/photos/day', '/photos/file'].includes(req.url)) return send(404, { error: '없는 주소입니다' });
+  if (req.method !== 'POST' || !['/run', '/quiz', '/dinner', '/json', '/agenda', '/calendar/create', '/photos/day', '/photos/file'].includes(req.url)) return send(404, { error: '없는 주소입니다' });
   let body = '';
   req.on('data', d => { body += d; if (body.length > 300000) req.destroy(); });
   req.on('end', async () => {
@@ -268,6 +298,8 @@ http.createServer((req, res) => {
     if (req.url === '/quiz') { console.log(`${stamp()} 오늘의 문제를 만듭니다`); const out = await queue(() => makeQuiz(Array.isArray(job.recent) ? job.recent.map(String) : [], typeof job.level === 'string' ? job.level : undefined, Array.isArray(job.types) && job.types.length ? job.types.map(String) : undefined)); console.log(`${stamp()} ${out.ok ? '문제: ' + out.quiz.제목 + ' (' + out.quiz.검산.slice(0, 30) + ')' : '실패: ' + out.text}`); return send(200, out); }
     if (req.url === '/json') { console.log(`${stamp()} 글을 읽고 해석합니다`); const out = await queue(() => askJson(String(job.prompt || '').slice(0, 120000))); console.log(`${stamp()} ${out.ok ? '해석 끝' : '실패: ' + out.text}`); return send(200, out); }
     if (req.url === '/agenda') { console.log(`${stamp()} 달력에서 오늘 일정을 가져옵니다`); const out = await queue(() => runAgenda(String(job.prompt || '').slice(0, 4000))); console.log(`${stamp()} ${out.ok ? '일정 ' + (Array.isArray(out.json?.일정) ? out.json.일정.length : 0) + '건' : '실패: ' + out.text} (읽기 도구 ${(out.used || []).length}개 허락)`); return send(200, out); }
+    // 구글 캘린더로 보내기: 기록의 제목은 남기지 않고 결과만 적는다
+    if (req.url === '/calendar/create') { console.log(`${stamp()} 구글 캘린더에 일정 하나를 만듭니다`); const out = await queue(() => runCreate(job.event)); console.log(`${stamp()} ${out.ok ? '일정을 만들었습니다' : '실패: ' + out.text} (허락한 도구 ${(out.used || []).length}개${out.twice ? ', 만들기 도구를 두 번 부름' : ''})`); return send(200, out); }
     if (req.url === '/dinner') { console.log(`${stamp()} 오늘 저녁 메뉴를 정합니다`); const out = await queue(() => makeDinner(String(job.prompt || ''))); console.log(`${stamp()} ${out.ok ? '저녁: ' + out.dinner.메뉴 : '실패: ' + out.text}`); return send(200, out); }
     console.log(`${stamp()} 요청: ${String(job.text).slice(0, 60)}${job.targetTitle ? ` (${job.targetTitle})` : ''}`);
     const out = await enqueue(job);

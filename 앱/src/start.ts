@@ -9,6 +9,8 @@ export const BUNDLES: Bundle[] = [
   { id: 'todo', name: '할 일', note: '중요도와 긴급도, 핵심 3가지와 하루 일정표', icon: 'todo', hue: 240, kinds: ['todo'] },
   { id: 'money', name: '가계부', note: '지출과 수입, 한 달 예산', icon: 'coin', hue: 82, kinds: ['money'] },
   { id: 'note', name: '메모', note: '제텔카스텐 방식으로 메모를 연결합니다', icon: 'note', hue: 22, kinds: ['note', 'clip'] },
+  // 일정과 약속(2026-12-01): 권하는 묶음에는 넣지 않았다. 이미 고른 사람에게는 prefs.ts의 MENU_FOLLOW가 생활 쪽 종류를 따라 보인다
+  { id: 'event', name: '일정과 약속', note: '약속, 미팅, 예약을 날짜와 시간에 맞춰 기록', icon: 'cal', hue: 262, kinds: ['event'] },
   { id: 'chore', name: '집안일', note: '주기적으로 해야 하는 일을 챙깁니다', icon: 'home', hue: 172, kinds: ['chore'] },
   { id: 'cook', name: '요리', note: '재료, 레시피, 저녁 메뉴, 장보기', icon: 'pot', hue: 22, kinds: ['food', 'recipe', 'dinner', 'shop'] },
   { id: 'workout', name: '운동', note: '달린 거리와 시간', icon: 'run', hue: 140, kinds: ['workout'] },
@@ -57,12 +59,13 @@ export function shouldAsk(s: { sample: boolean; started: boolean; synced: boolea
 // 아이폰 아래 탭 막대의 가운데 세 칸(오늘과 더보기 사이). 켜 둔 종류 가운데 자주 쓰는 순서로 고르고, 모자라면 인사이트와 검색으로 채운다.
 // works는 작품 모아 보기(영화, 책, 음악 가운데 하나라도 켜져 있을 때)
 const TAB_PRIORITY = ['diary', 'todo', 'money', 'note', 'works', 'chore', 'shop', 'workout', 'trip', 'quiz', 'meeting', 'recipe', 'food', 'clip', 'artifact', 'dinner'];
-export function tabsFor(visible: string[]): string[] {
+// more: 칸이 모자랄 때 채울 화면(메뉴 편집에서 숨긴 인사이트와 검색은 뺀다)
+export function tabsFor(visible: string[], more: string[] = ['insights', 'search']): string[] {
   const on = new Set(visible), works = ['movie', 'book', 'music'].some(k => on.has(k)), out: string[] = [];
   for (const k of TAB_PRIORITY) { if (out.length >= 3) break; if (k === 'works' ? works : on.has(k)) out.push(k === 'works' ? 'works' : 'k/' + k); }
   // 묶음에 들지 않는 종류(내가 만든 종류)는 그다음에, 그래도 모자라면 인사이트와 검색
   for (const k of visible) { if (out.length >= 3) break; if (!BUNDLE_KINDS.has(k) && !out.includes('k/' + k)) out.push('k/' + k); }
-  for (const r of ['insights', 'search']) { if (out.length >= 3) break; out.push(r); }
+  for (const r of more) { if (out.length >= 3) break; out.push(r); }
   return out;
 }
 

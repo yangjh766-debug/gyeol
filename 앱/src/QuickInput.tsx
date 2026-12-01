@@ -30,7 +30,7 @@ export function Capture() {
     if (!d) return;
     let id: string, msg: string; const kind = S.kinds.get(d.kind)!;
     if (d.existing) { patchRec(d.existing.id, { props: d.props }, { undo: true }); id = d.existing.id; msg = `${d.title} 기록을 수정했습니다`; }
-    else { id = addRec(d.kind, withTemplate(kind, { title: d.title, body: d.body, props: d.props })).id; msg = `${kind.name}에 추가했습니다`; }
+    else { id = addRec(d.kind, { ...withTemplate(kind, { title: d.title, body: d.body, props: d.props }), ...(d.kind === 'event' && UI.space === 'work' ? { space: 'work' as const } : {}) }).id; msg = `${kind.name}에 추가했습니다`; } // 일정은 만든 공간을 적는다
     // 메뉴에서 꺼 둔 종류에 넣었으면 어디서 다시 찾는지 알린다(메뉴 아래의 숨긴 종류 줄과 검색)
     if (!d.existing && d.kind !== 'inbox' && menuHidden(prefsOf(S.settings), d.kind)) msg += `. ${josa(kind.name, '은')} 메뉴에서 꺼 둔 종류라 메뉴의 숨긴 종류 줄과 검색에서 볼 수 있습니다`; // 템플릿: 적은 글이 본문이 되면 본문 틀은 채우지 않는다(withTemplate)
     // 회의: tiro 링크면 회의록을 열고 링크에서 가져오기를 바로 시작한다

@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'react';
 import { allRecs, hideToast, recsOf, S, undo, useToast, useV } from './store';
 import { syncedOnce, useSync } from './sync';
-import { prefsOf } from './prefs';
+import { EXPLORE, EXPLORE_FOLD, EXPLORE_NAME, exploreHidden, prefsOf } from './prefs';
 import { shouldAsk, tabsFor } from './start';
 import { closeWelcome, Welcome } from './Welcome';
 import { closeDrill, go, Ico, KIND_ICON, Mark, SAMPLE, Seg, setSpace, setUI, UI, useRoute, useUI } from './ui';
@@ -19,7 +19,8 @@ import { Insights } from './InsightPage';
 import { openSearch, SearchPage } from './SearchPage';
 import { Drill } from './DrillPanel';
 import { closePicker, PhotoPick } from './PhotoPick';
-import { dragStart, HiddenNewLine, HideButton, isHidden, moveGroupBy, moveKindBy, setMenuEdit, UpDown } from './MenuEdit';
+import { dragStart, ExploreHide, exploreOn, HiddenNewLine, HideButton, isHidden, moveGroupBy, moveKindBy, setMenuEdit, UpDown } from './MenuEdit';
+import { CalendarPage } from './CalendarPage';
 import { toggleFold, useDevice } from './device';
 import { FavSide, TablesPage } from './FavViews';
 import { hasFiles, IngestSheet, openIngest } from './IngestViews';
@@ -58,11 +59,13 @@ export function App() {
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
   }, []);
   if (!S.ready) return <div className="boot"><Mark />결</div>;
-  const page = route === 'today' ? <Today /> : route === 'settings' ? <Settings /> : route === 'menu' ? <Menu /> : route === 'tags' ? <Tags /> : route === 'para' ? <ParaPage /> : route === 'people' ? <PeoplePage /> : route === 'ontology' ? <OntologyPage /> : route === 'insights' ? <Insights /> : route === 'search' ? <SearchPage /> : route === 'tables' ? <TablesPage /> : route === 'works' ? <KindPage id="works" key="works" /> : route === 'know' ? <KindPage id="know" key="know" /> : route.startsWith('k/') ? <KindPage id={route.slice(2)} key={route} /> : <Today />;
+  const page = route === 'today' ? <Today /> : route === 'settings' ? <Settings /> : route === 'menu' ? <Menu /> : route === 'tags' ? <Tags /> : route === 'para' ? <ParaPage /> : route === 'people' ? <PeoplePage /> : route === 'ontology' ? <OntologyPage /> : route === 'insights' ? <Insights /> : route === 'search' ? <SearchPage /> : route === 'tables' ? <TablesPage /> : route === 'calendar' ? <CalendarPage /> : route === 'works' ? <KindPage id="works" key="works" /> : route === 'know' ? <KindPage id="know" key="know" /> : route.startsWith('k/') ? <KindPage id={route.slice(2)} key={route} /> : <Today />;
   // 지식 표는 PARA 화면과 함께 PARA 메뉴로 들어간다(옆 막대에 메뉴를 늘리지 않는다)
   const nb = (r: string, icon: string, name: string, n?: number) => <button key={r} onClick={() => go(r)} {...(route === r || (r === 'para' && route === 'know') ? { 'aria-current': 'page' as const } : {})}><Ico k={icon} />{name}{n ? <span className="n">{n}</span> : null}</button>;
   // 아래 탭 막대: 오늘과 더보기 사이의 세 칸은 메뉴에 켜 둔 종류에서 고른다
-  const groups = groupedKinds(ui.menuEdit), tabs = tabsFor(groupedKinds().flatMap(g => g[1]).filter(k => !['ask', 'inbox', 'focus'].includes(k.id)).map(k => k.id)).map(r => r === 'works' ? [r, 'grid', '작품'] : r === 'insights' ? [r, 'graph', '인사이트'] : r === 'search' ? [r, 'search', '검색'] : [r, KIND_ICON[r.slice(2)] || 'tag', TAB_NAME[r.slice(2)] || S.kinds.get(r.slice(2))?.name || '']);
+  // 찾아보기 묶음(인사이트, 검색, 태그, PARA, 사람과 장소, 온톨로지): 접을 수 있고, 메뉴 편집에서 하나씩 숨긴다(nav.hidden의 @insights 따위). 묶음 끌기와 종류 줄 끌기에는 걸리지 않게 data-g와 data-dk를 달지 않는다
+  const hidden = prefsOf(S.settings).hidden, explore = EXPLORE.filter(([r]) => exploreOn(r, { para: paraOn, people: peopleOn, ontology: ontologyOn }) && (ui.menuEdit || !exploreHidden(hidden, r))), exFold = folded.includes(EXPLORE_FOLD) && !ui.menuEdit;
+  const groups = groupedKinds(ui.menuEdit), tabs = tabsFor(groupedKinds().flatMap(g => g[1]).filter(k => !['ask', 'inbox', 'focus'].includes(k.id)).map(k => k.id), ['insights', 'search'].filter(r => !exploreHidden(hidden, r))).map(r => r === 'works' ? [r, 'grid', '작품'] : r === 'insights' ? [r, 'graph', '인사이트'] : r === 'search' ? [r, 'search', '검색'] : [r, KIND_ICON[r.slice(2)] || 'tag', TAB_NAME[r.slice(2)] || S.kinds.get(r.slice(2))?.name || '']);
   return <>
     <div className="app">
       <aside className="side glass">
@@ -70,14 +73,15 @@ export function App() {
         {hasWork() ? <div className="space"><Seg value={ui.space} options={[['home', '개인'], ['work', '업무']]} onChange={s => { setSpace(s); go('today'); }} /></div> : null}
         <button className="quick" onClick={() => setUI({ cap: true })}><Ico k="plus" />빠른 입력<kbd>⌘K</kbd></button>
         <nav className="nav" aria-label="메뉴">
+          {/* 오늘과 캘린더는 늘 보인다. 나머지는 찾아보기 묶음에 들어 접고 숨길 수 있다(사람과 장소, 온톨로지는 관련 기록이 있을 때만) */}
           {nb('today', 'today', '오늘')}
-          {nb('insights', 'graph', '인사이트')}
-          <button onClick={() => go('search')} {...(route === 'search' ? { 'aria-current': 'page' as const } : {})}><Ico k="search" />검색<kbd>⌘⇧K</kbd></button>
-          {nb('tags', 'tag', '태그')}
-          {paraOn() ? nb('para', 'para', 'PARA') : null}
-          {/* 사람과 장소, 온톨로지: 관련 기록이 있을 때만 보인다 */}
-          {peopleOn() ? nb('people', 'people', '사람과 장소') : null}
-          {ontologyOn() ? nb('ontology', 'onto', '온톨로지') : null}
+          {nb('calendar', 'cal', '캘린더')}
+          {explore.length ? <div className="ng exg" {...(exFold ? { 'data-fold': '' } : {})}>
+            {ui.menuEdit ? <div className="ngl med-g"><span>{EXPLORE_NAME}</span></div>
+              : <button className="ngl" aria-expanded={!exFold} aria-label={`${EXPLORE_NAME} 묶음, ${explore.length}개`} onClick={() => toggleFold(EXPLORE_FOLD)}><Ico k="down" cls="i fa" />{EXPLORE_NAME}{exFold ? <span className="n">{explore.length}</span> : null}</button>}
+            <div className="ngb">{explore.map(([r, icon, name]) => ui.menuEdit
+              ? <div key={r} className="med-r" {...(exploreHidden(hidden, r) ? { 'data-off': '' } : {})}><Ico k={icon} /><span>{name}</span><ExploreHide route={r} name={name} /></div>
+              : r === 'search' ? <button key={r} onClick={() => go('search')} {...(route === 'search' ? { 'aria-current': 'page' as const } : {})}><Ico k="search" />검색<kbd>⌘⇧K</kbd></button> : nb(r, icon, name))}</div></div> : null}
           {/* 묶음 이름을 누르면 접힌다. 접힌 묶음에서는 지금 열려 있는 화면의 항목만 남는다 */}
           {/* 묶음 머리와 종류 줄은 끌어서 순서를 바꾼다(MenuEdit.tsx). 메뉴 편집 중에는 줄마다 위아래 버튼과 숨기기 버튼이 나온다 */}
           {ui.menuEdit ? <p className="med-note">묶음과 종류를 끌어서 옮기거나 화살표 버튼으로 순서를 바꿉니다. 순서와 숨김 설정은 모든 기기에 적용됩니다.</p> : null}

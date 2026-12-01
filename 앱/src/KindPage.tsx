@@ -1,4 +1,5 @@
 // 종류 하나를 여는 화면. 보기 고르기, 저장된 보기(알약), 말로 보기와 계산 칸 만들기, 필터, 그룹, 속성 추가를 맡는다.
+import { upcoming } from './event';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Filter, fmt, Formula, josa, Kind, KIND_PROP, Op, Prop, PropType, Rec, relIds, Rollup, TITLE, today, TYPE_LABEL, VIEW_LABEL, ViewId, wday, WORKS } from './model';
 import { applyFilters, CHK_OPS, filterLabel, okFilter, OPS, orGroup, REL_KEY, REL_PROP, Sort, sortRecs } from './query';
@@ -108,6 +109,7 @@ export function KindPage({ id }: { id: string }) {
   const recs = useMemo(() => {
     let f = applyFilters(base, st!.filters, env);
     if (id === 'food' && st!.view === 'calendar') f = f.filter(inStock); // 유통기한 캘린더에는 지금 있는 재료만 보인다
+    if (id === 'event' && st!.view === 'list' && st!.sort.key === 'date' && st!.sort.dir === -1) return upcoming(f, T); // 일정 리스트의 기본 순서: 다가오는 일정이 위에(지난 일정은 그 뒤에 최근 것부터)
     if (st!.view === 'wall' && st!.sort.key === 'date' && st!.sort.dir === -1) { // 표지 벽의 기본 순서: 진행 중, 마친 것(최근순), 담아 둔 것
       const ord = (r: Rec) => { const o = S.kinds.get(r.kind)?.props.find(p => p.key === 'status')?.options, i = o ? o.indexOf(r.props.status) : -1; return !o || i < 0 ? 1 : i === o.length - 1 ? 1 : i === 0 ? 2 : 0; };
       return [...f].sort((a, b) => ord(a) - ord(b) || String(b.props.date || '').localeCompare(String(a.props.date || '')) || b.createdAt - a.createdAt);

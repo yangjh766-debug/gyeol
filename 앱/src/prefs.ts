@@ -18,7 +18,7 @@ export interface Settings {
   nav?: { hidden?: string[]; order?: string[]; groups?: string[]; shown?: string[] }; // 메뉴에서 숨긴 종류, 종류의 순서, 묶음의 순서, 기본으로 메뉴에 내놓지 않는 종류(OFF_MENU) 가운데 사용자가 메뉴에 꺼낸 것
   lenses?: Record<string, Lens[]>;       // 종류마다 저장한 보기(필터, 정렬, 그룹에 이름을 붙인 것)
   goal?: Goal | null;                    // 시뮬레이션에서 저장한 이번 달 지출 목표. 그 달의 예산으로 쓴다
-  connect?: { calendar?: boolean; mail?: boolean; photos?: boolean }; // 일기 초안과 돌아보기에 달력과 메일을 재료로 쓸지, 하루 일정표에 달력 일정을 가져올지(달력), 이 맥의 사진 앱에서 사진을 가져올지(photos). 모두 기본은 꺼짐
+  connect?: { calendar?: boolean; mail?: boolean; photos?: boolean; calendarWrite?: boolean }; // 일기 초안과 돌아보기에 달력과 메일을 재료로 쓸지, 하루 일정표와 캘린더 화면에 달력 일정을 가져올지(달력), 이 맥의 사진 앱에서 사진을 가져올지(photos), 기록을 구글 캘린더로 보낼지(calendarWrite, 2026-12-01. 달력 읽기와 따로). 모두 기본은 꺼짐
   focus?: { hours?: number };            // 오늘의 핵심 3가지: 하루 근무 시간(여유 시간을 계산할 때 쓴다)
   work?: { waitDays?: number };          // 업무 공간: 회신을 며칠 넘게 기다리면 오늘 화면에서 위로 올리고 인사이트에 낼지(기본 3일)
   rules?: Partial<Rule>[];               // 말로 만든 자동화 규칙. 읽을 때는 rules.ts의 rulesOf를 거친다(기본 제공 규칙인 회의 정리는 켠 값과 켠 때만 적는다)
@@ -63,7 +63,7 @@ export interface Prefs {
   quiz: { level: string; types: string[] };
   cook: { serves: number; avoid: string; days: number[] };
   diaryLen: string; monthStart: number; backupKeep: number; hidden: string[]; order: string[]; groups: string[]; shown: string[];
-  lenses: Record<string, Lens[]>; connect: { calendar: boolean; mail: boolean; photos: boolean };
+  lenses: Record<string, Lens[]>; connect: { calendar: boolean; mail: boolean; photos: boolean; calendarWrite: boolean };
   revisit: { perm: boolean; quiz: boolean; limit: number };
   alias: Record<string, string>;
   routines: Routine[]; fixed: FixedCost[]; backup: { photos: boolean; icloud: boolean };
@@ -85,7 +85,7 @@ export function prefsOf(s: Partial<Settings> | null | undefined): Prefs {
     monthStart: Math.max(1, Math.min(28, Math.round(Number(s?.monthStart) || 1))),
     backupKeep: Math.max(1, Math.min(365, Math.round(Number(s?.backupKeep) || 14))),
     hidden: s?.nav?.hidden || [], order: s?.nav?.order || [], groups: groupOrder(s?.nav?.groups), shown: Array.isArray(s?.nav?.shown) ? s!.nav!.shown!.filter(x => typeof x === 'string') : [],
-    lenses: s?.lenses && typeof s.lenses === 'object' ? s.lenses : {}, connect: { calendar: s?.connect?.calendar === true, mail: s?.connect?.mail === true, photos: s?.connect?.photos === true },
+    lenses: s?.lenses && typeof s.lenses === 'object' ? s.lenses : {}, connect: { calendar: s?.connect?.calendar === true, mail: s?.connect?.mail === true, photos: s?.connect?.photos === true, calendarWrite: s?.connect?.calendarWrite === true },
     revisit: { perm: s?.revisit?.perm !== false, quiz: s?.revisit?.quiz !== false, limit: Math.max(1, Math.min(30, Math.round(Number(s?.revisit?.limit) || 5))) },
     alias: aliasOf(s?.alias),
     routines: routinesOf(s?.routines), fixed: fixedOf(s?.fixed), backup: { photos: s?.backup?.photos === true, icloud: s?.backup?.icloud === true },
@@ -104,11 +104,15 @@ export function fixedOf(raw: unknown): FixedCost[] {
 }
 // 기본으로 메뉴에 내놓지 않는 종류: 사람과 장소(사람과 장소 화면에서 다룬다). 메뉴 편집이나 설정에서 켜면 nav.shown에 적고 메뉴에 보인다
 export const OFF_MENU = ['person', 'place'];
-export const menuHidden = (p: Pick<Prefs, 'hidden' | 'shown'>, id: string): boolean => p.hidden.includes(id) || (OFF_MENU.includes(id) && !p.shown.includes(id));
+// 다른 종류를 따라 메뉴에 보이는 종류(2026-12-01): 일정은 생활 쪽 종류(가계부를 빼고 집안일, 운동, 여행)가 하나라도 메뉴에 보이면 함께 보인다.
+// 하나도 켜 두지 않은 사람에게는 숨겨 두어 메뉴가 바뀌지 않는다. 사용자가 켜면 nav.shown에, 끄면 nav.hidden에 적고 그것이 앞선다
+export const MENU_FOLLOW: Record<string, string[]> = { event: ['chore', 'workout', 'trip'] };
+export const menuHidden = (p: Pick<Prefs, 'hidden' | 'shown'>, id: string): boolean => p.hidden.includes(id) || ((OFF_MENU.includes(id) || (!!MENU_FOLLOW[id] && MENU_FOLLOW[id].every(k => p.hidden.includes(k)))) && !p.shown.includes(id));
 // 메뉴에 보이거나 숨기는 설정의 바뀔 부분(saveNav에 넘긴다)
 export function menuPatch(p: Pick<Prefs, 'hidden' | 'shown'>, id: string, show: boolean): { hidden: string[]; shown?: string[] } {
   const hidden = show ? p.hidden.filter(x => x !== id) : [...new Set([...p.hidden, id])];
-  return OFF_MENU.includes(id) ? { hidden: show ? hidden : p.hidden.filter(x => x !== id), shown: show ? [...new Set([...p.shown, id])] : p.shown.filter(x => x !== id) } : { hidden };
+  const shown = show ? [...new Set([...p.shown, id])] : p.shown.filter(x => x !== id);
+  return OFF_MENU.includes(id) ? { hidden: show ? hidden : p.hidden.filter(x => x !== id), shown } : MENU_FOLLOW[id] ? { hidden, shown } : { hidden };
 }
 // 합친 이름: 글자끼리만, 자기 자신이나 빈 이름은 빼고, 대표 이름이 다시 다른 이름으로 합쳐져 있으면 끝까지 따라간다(돌고 도는 것은 버린다)
 export function aliasOf(raw: unknown): Record<string, string> {
@@ -172,10 +176,20 @@ export function periodOf(date: string, start: number): string {
 }
 export const shiftPeriod = shiftYm;
 
+// 옆 메뉴 맨 위의 찾아보기 묶음(2026-12-01): 오늘과 캘린더 아래의 화면들. 메뉴 편집에서 하나씩 숨길 수 있고, 숨긴 것은 nav.hidden에 종류 id와 겹치지 않는 열쇠(@insights)로 적는다.
+// 숨겨도 주소와 단축키로는 열린다. 묶음 끌기와 순서 바꾸기는 없다. 접어 둔 상태는 기기에 둔다(device.ts의 folded에 EXPLORE_FOLD)
+export const EXPLORE: [string, string, string][] = [['insights', 'graph', '인사이트'], ['search', 'search', '검색'], ['tags', 'tag', '태그'], ['para', 'para', 'PARA'], ['people', 'people', '사람과 장소'], ['ontology', 'onto', '온톨로지']];
+export const EXPLORE_NAME = '찾아보기', EXPLORE_FOLD = '@찾아보기';
+export const exploreKey = (route: string): string => '@' + route;
+export const exploreHidden = (hidden: string[], route: string): boolean => hidden.includes(exploreKey(route));
+// 숨기거나 다시 보일 때의 nav.hidden
+export const exploreToggle = (hidden: string[], route: string): string[] => exploreHidden(hidden, route) ? hidden.filter(x => x !== exploreKey(route)) : [...hidden, exploreKey(route)];
+
 // 메뉴의 순서: 정해 둔 순서에 있는 것은 그 차례로, 없는 것(새로 생긴 종류)은 원래 차례로 뒤에 둔다
+// 순서에 없는 것은 원래 차례에서 앞에 있던 것들 바로 뒤에 둔다(새 판에서 생긴 기본 종류가 묶음의 끝이 아닌 제자리에 들어오게. 2026-12-01 일정). 앞에 아는 것이 없으면 맨 뒤
 export function sortByOrder<T extends { id: string }>(list: T[], order: string[]): T[] {
-  const at = new Map(order.map((id, i) => [id, i]));
-  return list.map((x, i) => [x, at.has(x.id) ? at.get(x.id)! : order.length + i] as [T, number]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+  const at = new Map(order.map((id, i) => [id, i])); let prev: number | null = null, k = 0;
+  return list.map((x, i) => { const p = at.get(x.id); if (p != null) { prev = prev == null ? p : Math.max(prev, p); return [x, p] as [T, number]; } return [x, prev == null ? order.length + i : prev + (++k) / 1e6] as [T, number]; }).sort((a, b) => a[1] - b[1]).map(x => x[0]);
 }
 // 같은 묶음 안에서 한 칸 위나 아래로 옮긴 뒤의 전체 순서
 export function moveInOrder(ids: string[], id: string, dir: 1 | -1, sameGroup: (a: string, b: string) => boolean): string[] {
