@@ -21,6 +21,8 @@ if (ok) {
   rmSync(DATA, { recursive: true, force: true });
   // 구글 캘린더 읽기와 보내기: 흉내 낸 다리 답과 흉내 낸 claude 명령으로 돌린다(실제 구글 캘린더와 구독 사용량을 쓰지 않는다). 다리 자리를 바꾼 시험용 서버를 따로 띄운다
   console.log('\n=== 달력보내기.mjs ==='); if (!run('node', [join(here, '달력보내기.mjs')])) ok = false;
+  // 끌어오기(카드 승인 문자와 메모 앱): 임시 폴더에 지어낸 보관함을 만들어 시험용 다리가 읽게 한다(실제 문자와 메모, 구독 사용량을 쓰지 않는다)
+  console.log('\n=== 끌어오기.mjs ==='); if (!run('node', [join(here, '끌어오기.mjs')])) ok = false;
 }
 spawnSync('node', [join(app, '도구', '문구검토.mjs')], { stdio: 'inherit' }); // 코덱스가 검토하지 않은 화면 문구가 있으면 알려 준다
 console.log(ok ? '\n전체 시험 통과' : '\n실패한 시험이 있습니다');

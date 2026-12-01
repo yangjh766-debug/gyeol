@@ -12,6 +12,7 @@ import { openSearch } from './SearchPage';
 import { HandwritingAdd, importSoon } from './IntakeViews';
 import { hasFiles, openIngest } from './IngestViews';
 import { pasteWorthy } from './ingest';
+import { NotesButton } from './PullViews';
 
 const EXAMPLES = ['오펜하이머 봤다 별 넷 반', '점심 국밥 9,000원', '오늘 한강 산책, 바람이 차고 맑았다', '할 일: 세탁소에 코트 찾으러 가기, 긴급', '회의: 연말 일정, 결정 휴가는 24일부터', '메모: 유리 질감은 탐색 층에만', '장보기: 두부 1모'];
 export function Capture() {
@@ -51,7 +52,7 @@ export function Capture() {
       {/* 여러 줄이나 표를 붙여 넣었으면 자료로 넣기를 권한다(입력 칸은 한 줄이라 줄바꿈이 사라진다) */}
       {pasted ? <div className="cap-paste"><span>붙여 넣은 글이 {pasted.trim().split('\n').length > 1 ? `${pasted.trim().split('\n').length}줄입니다` : '깁니다'}. 표나 긴 글은 자료로 넣으면 알맞은 곳에 나눠 넣습니다.</span><button className="btn p sm" onClick={() => openIngest({ text: pasted })}>자료로 넣기</button></div> : null}
       {/* 손글씨 사진 올리기: 종이에 쓴 글을 찍어 올리면 클로드가 읽어 일기, 할 일, 가계부, 메모로 나눈다 */}
-      <div className="cap-x"><button className="tool" aria-expanded={hand} onClick={() => setHand(!hand)}><Ico k="photo" />손글씨 사진 올리기</button><button className="tool" onClick={() => openIngest()}><Ico k="put" />자료 넣기</button></div>
+      <div className="cap-x"><button className="tool" aria-expanded={hand} onClick={() => setHand(!hand)}><Ico k="photo" />손글씨 사진 올리기</button><button className="tool" onClick={() => openIngest()}><Ico k="put" />자료 넣기</button><NotesButton /></div>
       {hand ? <HandwritingAdd /> : found.length ? <div className="exs"><div className="lab">찾은 기록</div>{found.map(r => <button key={r.id} onClick={() => { setUI({ cap: false }); openRec(r.id); }}><b>{r.title}</b> <span className="note-ex">{S.kinds.get(r.kind)?.name}</span></button>)}<button onClick={() => { setUI({ cap: false }); openSearch(q.trim()); }}><Ico k="search" cls="i si" />검색 화면에서 모두 보기</button></div>
         : !q ? <div className="exs"><div className="lab">입력 예시</div>{[...EXAMPLES, ...(work ? ['회신 대기: 감사 자료 요청, A회계법인'] : [])].map(x => <button key={x} onClick={() => { setQ(x); ref.current?.focus(); }}>{x}</button>)}</div> : null}
       <div className="ft">Enter로 추가, Esc로 닫기. 지금은 간단한 규칙으로 종류를 알아봅니다.</div>

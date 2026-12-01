@@ -186,3 +186,8 @@ export function josa(word: string, kind: '으로' | '을' | '은' | '이'): stri
   return word + (jong === 0 || (kind === '으로' && jong === 8) ? b : a);
 }
 export const won = (n: number): string => Math.round(n).toLocaleString('ko-KR') + '원';
+// 가계부의 숨은 값 nob: 예산에 넣지 않는 지출(카드 문자 가져오기에서 「예산에 포함」을 끈 번호의 지출, pull.ts). 가계부에는 보이되
+// 가계부 화면의 월 합계와 예산과 분류별 지출, 오늘 화면의 지출, 인사이트, 시뮬레이션에서 뺀다. 표의 합계 줄과 여행 경비, 고정 지출의 짝은 빼지 않는다(보이는 줄을 그대로 센다)
+export const NOB = 'nob';
+export const inBudget = (r: Rec): boolean => r.props.flow !== '수입' && !r.props[NOB];
+export const NOB_OFF: Filter = { key: NOB, op: 'off', value: '' };

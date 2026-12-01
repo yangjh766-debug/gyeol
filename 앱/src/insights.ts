@@ -1,6 +1,6 @@
 // 기록에서 읽히는 것(발견)과 그래서 할 일을 뽑는다. 화면과 떨어진 순수한 계산이라 logic.test.ts로 시험한다.
 // 원칙: 숫자만 늘어놓지 않는다. 발견 하나마다 근거와 "그래서"(다음 행동)를 붙이고, 근거가 모자라면 내지 않는다.
-import { isDone, Kind, Rec, won, josa } from './model';
+import { inBudget, isDone, Kind, NOB_OFF, Rec, won, josa } from './model';
 import { addDays, stackCount } from './chores';
 import { expiry, inStock } from './cook';
 import { monthRange, periodOf, shiftPeriod } from './prefs';
@@ -26,9 +26,9 @@ export function buildInsights(all: Rec[], kinds: Map<string, Kind>, o: { today: 
   const elapsed = gap(from0, T) + 1, dim = gap(from0, to0) + 1, upto = ms === 1 ? `${day}일` : md(T), nth = ms === 1 ? `${day}일` : `${elapsed}일째`;
 
   // 가계부: 예산 속도, 지출이 몰린 곳, 지난달 같은 기간과 견주기
-  const spend = by('money').filter(r => r.props.flow !== '수입' && r.props.date), cur = spend.filter(r => r.props.date >= from0 && r.props.date <= to0);
+  const spend = by('money').filter(r => inBudget(r) && r.props.date), cur = spend.filter(r => r.props.date >= from0 && r.props.date <= to0);
   const catSum = (l: Rec[]) => { const m = new Map<string, number>(); for (const r of l) m.set(r.props.cat || '기타', (m.get(r.props.cat || '기타') || 0) + n(r.props.amount)); return m; };
-  const out0 = { key: 'flow', op: 'not' as const, value: '수입' }, spent = (title: string, a: string, b: string, cat?: string): DrillSpec => ({ title, kind: 'money', sum: 'amount', ...(cat ? {} : { group: 'cat' }), filters: [...(cat ? [{ key: 'cat', op: 'is' as const, value: cat }] : []), out0, { key: 'date', op: 'in' as const, value: `${a}..${b}` }] });
+  const out0 = { key: 'flow', op: 'not' as const, value: '수입' }, spent = (title: string, a: string, b: string, cat?: string): DrillSpec => ({ title, kind: 'money', sum: 'amount', ...(cat ? {} : { group: 'cat' }), filters: [...(cat ? [{ key: 'cat', op: 'is' as const, value: cat }] : []), out0, NOB_OFF, { key: 'date', op: 'in' as const, value: `${a}..${b}` }] });
   if (cur.length >= 3) {
     const total = sum(cur), cats = [...catSum(cur).entries()].sort((a, b) => b[1] - a[1]), [topCat, topAmt] = cats[0], topN = cur.filter(r => (r.props.cat || '기타') === topCat).length;
     if (o.budget) {

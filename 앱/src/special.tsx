@@ -1,6 +1,6 @@
 // 집안일과 가계부는 계산 규칙이 따로 있어 전용 보기를 둔다. 기록 자체는 다른 종류와 같은 구조다.
 import { useMemo, useRef, useState } from 'react';
-import { CATS, fmt, parseD, Rec, today, wday, won } from './model';
+import { CATS, fmt, inBudget, NOB, NOB_OFF, parseD, Rec, today, wday, won } from './model';
 import { addDays, advance, AdvanceMode, stackCount } from './chores';
 import { guessCat } from './capture';
 import { plainText } from './md';
@@ -12,6 +12,7 @@ import { Select } from './inputs';
 import { MonthNav } from './views';
 import { budgetFor, monthRange, periodOf, prefsOf, shiftPeriod } from './prefs';
 import { CardImport, FixedBox, fixedNow } from './LedgerViews';
+import { SmsLine } from './PullViews';
 
 /* ---------- 집안일 ---------- */
 const PRIO: Record<string, number> = { 높음: 0, 보통: 1, 낮음: 2 };
@@ -68,20 +69,21 @@ export function Ledger({ recs }: { recs: Rec[] }) {
   const tRef = useRef<HTMLInputElement>(null), aRef = useRef<HTMLInputElement>(null), [catPick, setCatPick] = useState(''), [card, setCard] = useState(false);
   const [from, to] = monthRange(ym, ms), [pfrom, pto] = monthRange(shiftPeriod(ym, -1), ms), inRange = (r: Rec, a: string, b: string) => !!r.props.date && r.props.date >= a && r.props.date <= b;
   const shift = (n: number) => setYm(shiftPeriod(ym, n)), catList: string[] = S.kinds.get('money')?.props.find(p => p.key === 'cat')?.options || CATS;
-  const { M, spent, earned, prev, cats, days } = useMemo(() => {
-    const M = recs.filter(r => inRange(r, from, to)), out = M.filter(r => r.props.flow !== '수입'), amt = (r: Rec) => Number(r.props.amount) || 0;
+  // 예산에 넣지 않는 지출(숨은 값 nob: 카드 문자 가져오기에서 「예산에 포함」을 끈 번호의 지출)은 내역에는 보이되 월 합계, 예산, 분류별 지출, 날짜별 합계에서 뺀다
+  const { M, spent, earned, prev, cats, days, off } = useMemo(() => {
+    const M = recs.filter(r => inRange(r, from, to)), out = M.filter(inBudget), amt = (r: Rec) => Number(r.props.amount) || 0, offL = M.filter(r => r.props.flow !== '수입' && r.props[NOB]);
     const cm = new Map<string, number>(); for (const r of out) cm.set(r.props.cat || '기타', (cm.get(r.props.cat || '기타') || 0) + amt(r));
     const dm = new Map<string, Rec[]>(); for (const r of M) { const d = r.props.date; if (!dm.has(d)) dm.set(d, []); dm.get(d)!.push(r); }
     return { M, spent: out.reduce((s, r) => s + amt(r), 0), earned: M.filter(r => r.props.flow === '수입').reduce((s, r) => s + amt(r), 0),
-      prev: recs.filter(r => inRange(r, pfrom, pto) && r.props.flow !== '수입').reduce((s, r) => s + amt(r), 0),
-      cats: [...cm].sort((a, b) => b[1] - a[1]), days: [...dm].sort((a, b) => b[0].localeCompare(a[0])) };
+      prev: recs.filter(r => inRange(r, pfrom, pto) && inBudget(r)).reduce((s, r) => s + amt(r), 0),
+      cats: [...cm].sort((a, b) => b[1] - a[1]), days: [...dm].sort((a, b) => b[0].localeCompare(a[0])), off: { n: offL.length, sum: offL.reduce((s, r) => s + amt(r), 0) } };
   }, [recs, from, to, pfrom, pto]);
   // 예산: 시뮬레이션에서 저장한 목표가 이 달의 것이면 목표를 쓴다
   const { amount: budget, goal } = budgetFor(S.settings, ym), T = today(), cur = ym === nowYm, mn = `${Number(ym.slice(5))}월`;
   // 고정 지출(fixed.ts): 이번 달에 아직 나가지 않은 것은 예산의 남은 돈에서 미리 빼서 보여 준다
   const fm = useMemo(() => fixedNow(ym), [recs, ym, S.settings.fixed]);
   // 드릴다운: 요약 숫자, 분류 막대, 날짜별 합계를 누르면 그 숫자를 이루는 내역이 열린다
-  const drill = (title: string, extra: DrillSpec['filters'] = [], a = from, b = to, more: Partial<DrillSpec> = {}): DrillSpec => ({ title, kind: 'money', sum: 'amount', filters: [...extra!, { key: 'date', op: 'in', value: `${a}..${b}` }], ...more }), OUT = { key: 'flow', op: 'not' as const, value: '수입' };
+  const drill = (title: string, extra: DrillSpec['filters'] = [], a = from, b = to, more: Partial<DrillSpec> = {}): DrillSpec => ({ title, kind: 'money', sum: 'amount', filters: [...extra!, { key: 'date', op: 'in', value: `${a}..${b}` }], ...more }), OUT = { key: 'flow', op: 'not' as const, value: '수입' }, IN = [OUT, NOB_OFF];
   const add = () => {
     const title = tRef.current!.value.trim(), amount = Number(aRef.current!.value.replace(/[^\d.]/g, ''));
     if (!amount) { aRef.current!.focus(); return; }
@@ -94,7 +96,7 @@ export function Ledger({ recs }: { recs: Rec[] }) {
   return <>
     <MonthNav ym={ym} onShift={shift} onNow={() => setYm(nowYm)} now={nowYm} note={ms > 1 ? `${fmt(from)}부터 ${fmt(to)}까지` : undefined} />
     <div className="lsum">
-      <div className="big"><span>지출</span><button className="dk" aria-label={`${mn} 지출 ${won(spent)}, 분류별로 보기`} onClick={e => openDrill(drill(`${mn} 지출`, [OUT], from, to, { group: 'cat' }), e)}><b>{money(spent)}</b></button><small>{prev ? `지난달 ${won(prev)}` : '지난달 기록 없음'}</small></div>
+      <div className="big"><span>지출</span><button className="dk" aria-label={`${mn} 지출 ${won(spent)}, 분류별로 보기`} onClick={e => openDrill(drill(`${mn} 지출`, IN, from, to, { group: 'cat' }), e)}><b>{money(spent)}</b></button><small>{prev ? `지난달 ${won(prev)}` : '지난달 기록 없음'}</small>{off.n ? <button className="dk nob-s" aria-label={`예산에서 제외한 지출 ${off.n}건 ${won(off.sum)}, 내역 보기`} onClick={e => openDrill(drill(`${mn} 예산에서 제외한 지출`, [OUT, { key: NOB, op: 'on', value: '' }]), e)}>예산 제외 {off.n}건 {won(off.sum)}</button> : null}</div>
       <div><span>수입</span><button className="dk" aria-label={`${mn} 수입 ${won(earned)}, 내역 보기`} onClick={e => openDrill(drill(`${mn} 수입`, [{ key: 'flow', op: 'is', value: '수입' }]), e)}><b>{money(earned)}</b></button><small>차이 {won(earned - spent)}</small></div>
       <div><span>{goal ? '목표' : '예산'}</span>{budgetEd ? <input className="cin" autoFocus type="number" defaultValue={S.settings.budget ?? ''} placeholder="한 달 예산(원)" aria-label="한 달 예산" onBlur={e => { saveSettings({ budget: e.target.value ? Number(e.target.value) : null }); setBudgetEd(false); }} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
         : <button onClick={() => setBudgetEd(true)} aria-label="한 달 예산 설정">{budget ? <b>{money(budget - spent)}</b> : <b className="set">설정</b>}</button>}<small>{budget ? `${won(budget)} 중 ${Math.round(spent / budget * 100)}% 사용${goal ? ', 시뮬레이션에서 저장한 목표' : ''}` : '한 달 예산을 정하면 남은 돈이 보입니다'}</small>{budget && fm?.left ? <small className="fix-b">남은 고정 지출 {won(fm.left)}을 빼면 {won(budget - spent - fm.left)}</small> : null}
@@ -103,13 +105,13 @@ export function Ledger({ recs }: { recs: Rec[] }) {
     </div>
     <div className="form ladd"><Seg value={income ? 'in' : 'out'} label="구분" options={[['out', '지출'], ['in', '수입']]} onChange={v => setIncome(v === 'in')} /><input ref={tRef} type="text" placeholder="내용, 예: 점심 국밥" aria-label="내용" onKeyDown={onKey} /><input ref={aRef} type="text" inputMode="numeric" placeholder="금액(원)" aria-label="금액" onKeyDown={onKey} style={{ flex: '0 1 130px' }} />
       <Select label="분류" value={catPick} none="자동 분류" options={catList} onChange={v => setCatPick(v || '')} /><button className="btn p" onClick={add}>추가</button></div>
-    <div className="btns lmore"><button className="btn sm q" aria-expanded={card} onClick={() => setCard(!card)}>카드 내역 가져오기</button></div>
+    <div className="btns lmore"><button className="btn sm q" aria-expanded={card} onClick={() => setCard(!card)}>카드 내역 가져오기</button><SmsLine /></div>
     {card ? <CardImport onClose={() => setCard(false)} /> : null}
     <FixedBox ym={ym} fm={fm} />
     {!M.length ? <Empty title={`${mn} 내역이 없습니다`} action="내역 입력" icon="plus" onAction={() => tRef.current?.focus()}>위 칸에 내용과 금액을 입력하고 추가를 눌러 주세요. 빠른 입력에 "점심 9,000원"처럼 적어도 됩니다.</Empty> : <div className="lgrid">
-      <section><div className="sec-t">분류별 지출</div>{cats.length ? cats.map(([c, v]) => <button key={c} className="lbar dk" aria-label={`${c} ${won(v)}, 내역 보기`} onClick={e => openDrill(drill(`${c} ${mn} 지출`, [{ key: 'cat', op: 'is', value: c }, OUT]), e)}><span>{c}</span><div><i style={{ width: Math.max(2, v / cats[0][1] * 100) + '%' }} /></div><b>{won(v)}</b><small>{spent ? Math.round(v / spent * 100) : 0}%</small></button>) : <p className="cnote">지출이 없습니다.</p>}
+      <section><div className="sec-t">분류별 지출</div>{cats.length ? cats.map(([c, v]) => <button key={c} className="lbar dk" aria-label={`${c} ${won(v)}, 내역 보기`} onClick={e => openDrill(drill(`${c} ${mn} 지출`, [{ key: 'cat', op: 'is', value: c }, ...IN]), e)}><span>{c}</span><div><i style={{ width: Math.max(2, v / cats[0][1] * 100) + '%' }} /></div><b>{won(v)}</b><small>{spent ? Math.round(v / spent * 100) : 0}%</small></button>) : <p className="cnote">지출이 없습니다.</p>}
         {goal && Object.keys(goal.cats).length ? <p className="cnote goal">{mn} 목표: {Object.entries(goal.cats).map(([c, g]) => { const now = cats.find(x => x[0] === c)?.[1] || 0; return `${c} ${won(g)}${now > g ? `(${won(now - g)} 초과)` : ''}`; }).join(', ')}</p> : null}</section>
-      <section><div className="sec-t">날짜별</div>{days.map(([d, list]) => <div key={d} className="lday"><div className="lh"><b><em>{+d.slice(8)}</em>{wday(d)}요일</b><button className="dk" aria-label={`${fmt(d)} 지출 합계, 내역 보기`} onClick={e => openDrill(drill(`${fmt(d)} ${wday(d)}요일 지출`, [OUT], d, d), e)}>{won(list.filter(r => r.props.flow !== '수입').reduce((s, r) => s + (Number(r.props.amount) || 0), 0))}</button></div>
-        {list.map(r => <button key={r.id} className="lrow" onClick={() => openRec(r.id)}><span className="st">{r.props.cat || '기타'}</span><span className="lt">{r.title}</span><b {...(r.props.flow === '수입' ? { 'data-in': '' } : {})}>{r.props.flow === '수입' ? '+' : ''}{money(Number(r.props.amount) || 0)}</b></button>)}</div>)}</section></div>}
+      <section><div className="sec-t">날짜별</div>{days.map(([d, list]) => <div key={d} className="lday"><div className="lh"><b><em>{+d.slice(8)}</em>{wday(d)}요일</b><button className="dk" aria-label={`${fmt(d)} 지출 합계, 내역 보기`} onClick={e => openDrill(drill(`${fmt(d)} ${wday(d)}요일 지출`, IN, d, d), e)}>{won(list.filter(inBudget).reduce((s, r) => s + (Number(r.props.amount) || 0), 0))}</button></div>
+        {list.map(r => <button key={r.id} className="lrow" onClick={() => openRec(r.id)}><span className="st">{r.props.cat || '기타'}</span><span className="lt">{r.title}{r.props[NOB] && r.props.flow !== '수입' ? <i className="nob">예산 제외</i> : null}</span><b {...(r.props.flow === '수입' ? { 'data-in': '' } : {})}>{r.props.flow === '수입' ? '+' : ''}{money(Number(r.props.amount) || 0)}</b></button>)}</div>)}</section></div>}
   </>;
 }

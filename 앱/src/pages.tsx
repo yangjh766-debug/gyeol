@@ -1,7 +1,7 @@
 // 오늘과 더보기 화면. 설정 화면은 SettingsPage.tsx에 있다
 import { withTemplate } from './schema';
 import { ReactNode, useLayoutEffect, useRef, useState } from 'react';
-import { fmt, isDone, Kind, parseD, Rec, today, wday, won, ymd } from './model';
+import { fmt, inBudget, isDone, Kind, NOB_OFF, parseD, Rec, today, wday, won, ymd } from './model';
 import { addDays } from './chores';
 import { EXPLORE, EXPLORE_NAME, exploreHidden, MENU_GROUPS, menuHidden, monthRange, periodOf, prefsOf, sortByOrder } from './prefs';
 import { plainText } from './md';
@@ -59,8 +59,8 @@ export function Today() {
   const chores = recsOf('chore').filter(r => !r.props.paused && !r.props.issue && r.props.date && r.props.date <= T).sort((a, b) => (PRIO[a.props.prio] ?? 1) - (PRIO[b.props.prio] ?? 1));
   const diary = recsOf('diary').find(r => r.props.date === T), ago = recsOf('diary').filter(r => r.props.date && r.props.date < T && String(r.props.date).slice(5) === T.slice(5));
   const [mf, mt] = monthRange(periodOf(T, p.monthStart), p.monthStart); // 지출은 가계부의 한 달(설정의 시작일)을 따른다
-  const inMonth = (k: string) => recsOf(k).filter(r => String(r.props.date || '').startsWith(ym)).length, spent = recsOf('money').filter(r => r.props.date && r.props.date >= mf && r.props.date <= mt && r.props.flow !== '수입').reduce((s, r) => s + (Number(r.props.amount) || 0), 0);
-  const spentToday = recsOf('money').filter(r => r.props.date === T && r.props.flow !== '수입').reduce((s, r) => s + (Number(r.props.amount) || 0), 0);
+  const inMonth = (k: string) => recsOf(k).filter(r => String(r.props.date || '').startsWith(ym)).length, spent = recsOf('money').filter(r => r.props.date && r.props.date >= mf && r.props.date <= mt && inBudget(r)).reduce((s, r) => s + (Number(r.props.amount) || 0), 0);
+  const spentToday = recsOf('money').filter(r => r.props.date === T && inBudget(r)).reduce((s, r) => s + (Number(r.props.amount) || 0), 0);
   const dated = new Set(all.filter(r => !NOT_TRACE.includes(r.kind) && !S.kinds.get(r.kind)?.sub && r.props.date).map(r => r.props.date as string)); let streak = 0; for (let x = T; dated.has(x); x = addDays(x, -1)) streak++;
   const time = (r: Rec) => { const c = new Date(r.createdAt); return ymd(c) === T ? `${String(c.getHours()).padStart(2, '0')}:${String(c.getMinutes()).padStart(2, '0')}` : ''; };
   const write = () => { const r = addRec('diary', withTemplate(S.kinds.get('diary'), { title: `${fmt(T)} ${wday(T)}요일`, props: { date: T } })); setUI({ open: r.id }, true); };
@@ -126,7 +126,7 @@ export function Today() {
         <span><button className="dk" aria-label={`이번 주 마감 ${ws.week.length}건, 목록 보기`} onClick={e => openDrill(weekDrill(T, ws.weekEnd), e)}><b>{ws.week.length}</b>이번 주 마감</button></span>
         <span><button className="dk" aria-label={`진행 중인 프로젝트 ${ws.projects.length}건, 목록 보기`} onClick={e => openDrill(projDrill(), e)}><b>{ws.projects.length}</b>진행 중인 프로젝트</button></span></div>
       : <div className="tstats"><span><button className="dk" aria-label={`작성한 기록 ${mine.length}건, 목록 보기`} onClick={e => openDrill({ title: '오늘 작성한 기록', ids: mine.map(r => r.id), group: 'kind' }, e)}><b>{mine.length}</b>작성한 기록</button></span>
-        {on('money') ? <span><button className="dk" aria-label={`오늘 지출 ${spentToday.toLocaleString('ko-KR')}원, 내역 보기`} onClick={e => openDrill({ title: '오늘 지출', kind: 'money', sum: 'amount', filters: [{ key: 'date', op: 'in', value: '@today' }, { key: 'flow', op: 'not', value: '수입' }] }, e)}><b>{spentToday.toLocaleString('ko-KR')}<i>원</i></b>오늘 지출</button></span> : null}
+        {on('money') ? <span><button className="dk" aria-label={`오늘 지출 ${spentToday.toLocaleString('ko-KR')}원, 내역 보기`} onClick={e => openDrill({ title: '오늘 지출', kind: 'money', sum: 'amount', filters: [{ key: 'date', op: 'in', value: '@today' }, { key: 'flow', op: 'not', value: '수입' }, NOB_OFF] }, e)}><b>{spentToday.toLocaleString('ko-KR')}<i>원</i></b>오늘 지출</button></span> : null}
         {on('todo') ? <span><button className="dk" aria-label={`할 일 ${todos.length}건, 목록 보기`} onClick={e => openDrill({ title: '오늘 할 일', ids: todos.map(r => r.id), route: 'k/todo', note: '기한이 오늘까지이거나 지난 일, 중요하고 긴급한 일입니다.' }, e)}><b>{todos.length}</b>할 일</button></span> : null}
         <span><b>{streak}<i>일</i></b>이어서 기록</span></div>}</div>
     <div className="body"><div className="today">

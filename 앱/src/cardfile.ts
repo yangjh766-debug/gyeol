@@ -123,6 +123,21 @@ export function cardRows(rows: string[][], head: number, map: CardMap, year: num
 }
 const norm = (s: string) => String(s || '').replace(/[\s()（）\[\]·.,_\-*/]/g, '').toLowerCase();
 const key = (date: string, amount: number, title: string) => `${date}|${Math.round(amount)}|${norm(title)}`;
+// 카드 문자 가져오기(pull.ts)도 같은 판단을 쓴다: 같은 지출의 열쇠, 가맹점 이름 맞추기, 분류 제안
+export const shopNorm = norm, spendKey = key;
+// 문자의 가맹점 이름은 뒤가 잘려 온다. 한쪽이 다른 쪽의 앞부분이면(두 글자 이상) 같은 가맹점으로 본다. 문자로 들어온 지출과 견줄 때만 쓴다
+export const sameShop = (a: string, b: string): boolean => { const x = norm(a), y = norm(b); return x === y || (Math.min(x.length, y.length) >= 2 && (x.startsWith(y) || y.startsWith(x))); };
+// 이미 쓰던 가맹점의 분류(가장 최근에 고친 것)
+export function shopCats(money: Rec[]): Map<string, string> {
+  const last = new Map<string, { cat: string; at: number }>();
+  for (const r of money) if (!r.deleted && r.props.flow !== '수입' && r.props.cat) { const t = norm(r.title), o = last.get(t), at = r.updatedAt || 0; if (!o || at > o.at) last.set(t, { cat: String(r.props.cat), at }); }
+  return new Map([...last].map(([k, v]) => [k, v.cat]));
+}
+// 분류 제안: 같은 가맹점에 쓰던 분류를 따르고, 처음 보는 가맹점은 빠른 입력의 규칙으로 짐작한다(분류 선택지에 없는 짐작은 기타)
+export function catFor(title: string, last: Map<string, string>, cats: string[]): { cat: string; from: 'same' | 'guess' } {
+  const same = last.get(norm(title)), g = guessCat(title);
+  return { cat: same ?? (cats.includes(g) || g === '기타' ? g : '기타'), from: same ? 'same' : 'guess' };
+}
 export interface CardAdd { row: CardRow; cat: string; from: 'same' | 'guess' }
 export interface CardPlan { add: CardAdd[]; dup: CardRow[]; cancel: CardRow[]; paired: number; alone: number; zero: CardRow[]; bad: CardRow[]; sum: number; from: string | null; to: string | null }
 // money: 지금 있는 가계부 기록. cats: 가계부의 분류 선택지(이미 쓰던 분류가 선택지에 없으면 그래도 그 분류를 쓴다)
@@ -141,15 +156,17 @@ export function cardPlan(rows: CardRow[], money: Rec[], cats: string[]): CardPla
     p.cancel.push(c); if (m) { gone.add(m); p.cancel.push(m); p.paired++; } else p.alone++;
   }
   // 이미 있는 지출: 같은 날짜, 같은 금액, 같은 가맹점. 같은 것이 둘이면 둘까지 건너뛴다(파일에 같은 결제가 두 번 있으면 있는 수만큼만 뺀다)
-  const have = new Map<string, number>(), last = new Map<string, { cat: string; at: number }>();
+  // 카드 문자로 들어온 지출(숨은 값 sms)은 가맹점 이름이 잘려 있으므로 날짜와 금액이 같고 이름의 앞부분이 같으면 같은 지출로 본다
+  const have = new Map<string, number>(), last = shopCats(money), bySms = new Map<string, string[]>();
   for (const r of money) { if (r.deleted) continue; const a = Number(r.props.amount) || 0, d = r.props.date;
-    if (r.props.flow !== '수입' && typeof d === 'string' && a) { const k = key(d, a, r.title); have.set(k, (have.get(k) || 0) + 1); }
-    if (r.props.flow !== '수입' && r.props.cat) { const t = norm(r.title), o = last.get(t), at = r.updatedAt || 0; if (!o || at > o.at) last.set(t, { cat: String(r.props.cat), at }); } }
+    if (r.props.flow !== '수입' && typeof d === 'string' && a) { const k = key(d, a, r.title); have.set(k, (have.get(k) || 0) + 1); if (r.props.sms) { const dk = `${d}|${Math.round(a)}`; bySms.set(dk, [...(bySms.get(dk) || []), r.title]); } } }
   for (const r of ok) {
     if (gone.has(r)) continue;
-    const k = key(r.date!, r.amount!, r.title), n = have.get(k) || 0; if (n > 0) { have.set(k, n - 1); p.dup.push(r); continue; }
-    const same = last.get(norm(r.title)), g = guessCat(r.title);
-    p.add.push({ row: r, cat: same ? same.cat : cats.includes(g) || g === '기타' ? g : '기타', from: same ? 'same' : 'guess' });
+    const k = key(r.date!, r.amount!, r.title), n = have.get(k) || 0, dk = `${r.date}|${Math.round(r.amount!)}`, sl = bySms.get(dk) || [], si = sl.findIndex(t => sameShop(t, r.title));
+    if (n > 0) { have.set(k, n - 1); if (si >= 0 && norm(sl[si]) === norm(r.title)) sl.splice(si, 1); p.dup.push(r); continue; }
+    if (si >= 0) { const hk = key(r.date!, r.amount!, sl[si]); have.set(hk, Math.max(0, (have.get(hk) || 0) - 1)); sl.splice(si, 1); p.dup.push(r); continue; }
+    const c = catFor(r.title, last, cats);
+    p.add.push({ row: r, cat: c.cat, from: c.from });
     p.sum += r.amount!; if (!p.from || r.date! < p.from) p.from = r.date; if (!p.to || r.date! > p.to) p.to = r.date;
   }
   p.add.sort((a, b) => a.row.date!.localeCompare(b.row.date!) || a.row.at - b.row.at);

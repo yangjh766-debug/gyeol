@@ -1,7 +1,7 @@
 // 시뮬레이션: 지금 추세대로 갔을 때와 조절한 뒤를 나란히 견준다. 화면과 떨어진 계산이라 logic.test.ts로 시험한다.
 // 틀은 하나다. 조절할 것(Lever)들의 값에서 하루치 변화량을 내는 함수(daily)가 있으면, 실제 값 뒤에 그 변화량을 날마다 쌓아 선을 만든다.
 // 가계부(분류별 지출을 줄이면 월말 지출)와 운동(주간 횟수를 바꾸면 4주 거리)이 같은 틀을 쓰고, 화면(SimPanel.tsx)은 틀만 안다.
-import { Rec, won } from './model';
+import { inBudget, NOB_OFF, Rec, won } from './model';
 import { addDays } from './chores';
 import { Goal, monthRange, periodOf, shiftPeriod } from './prefs';
 import { josa } from './lens';
@@ -56,7 +56,7 @@ export function simText(m: SimModel, v: Record<string, number>): { base: number;
    달이 사흘도 안 남았으면 다음 달을 그린다. */
 export function budgetModel(money: Rec[], o: { today: string; monthStart?: number; budget?: number | null; goal?: Goal | null }): SimModel | null {
   const ms = o.monthStart || 1, T = o.today, label = periodOf(T, ms), [from, to] = monthRange(label, ms), amt = (r: Rec) => Number(r.props.amount) || 0;
-  const spend = money.filter(r => !r.deleted && r.props.flow !== '수입' && r.props.date && amt(r) > 0), cur = spend.filter(r => r.props.date >= from && r.props.date <= T);
+  const spend = money.filter(r => !r.deleted && inBudget(r) && r.props.date && amt(r) > 0), cur = spend.filter(r => r.props.date >= from && r.props.date <= T);
   const elapsed = gap(from, T) + 1, dim = gap(from, to) + 1, [pf, pt] = monthRange(shiftPeriod(label, -1), ms), prev = spend.filter(r => r.props.date >= pf && r.props.date <= pt);
   const useCur = cur.length >= 5 && elapsed >= 7, basis = useCur ? cur : prev, bdays = useCur ? elapsed : gap(pf, pt) + 1, bf = useCur ? from : pf, bt = useCur ? T : pt;
   if (basis.length < 3) return null;
@@ -66,7 +66,7 @@ export function budgetModel(money: Rec[], o: { today: string; monthStart?: numbe
   const cats = new Map<string, { n: number; sum: number }>(); for (const r of basis) { const c = r.props.cat || '기타', x = cats.get(c) || { n: 0, sum: 0 }; x.n++; x.sum += amt(r); cats.set(c, x); }
   const sorted = [...cats].sort((a, b) => b[1].sum - a[1].sum), top = sorted.slice(0, 6), fixed = sorted.slice(6).reduce((s, x) => s + x[1].sum, 0) / bdays;
   const levers: Lever[] = top.map(([c, x]) => {
-    const sofar = next ? 0 : cur.filter(r => (r.props.cat || '기타') === c).reduce((s, r) => s + amt(r), 0), drill: DrillSpec = { title: `${c} ${useCur ? '이번 달' : '지난달'} 지출`, kind: 'money', sum: 'amount', filters: [{ key: 'cat', op: 'is', value: c }, { key: 'flow', op: 'not', value: '수입' }, { key: 'date', op: 'in', value: `${bf}..${bt}` }] };
+    const sofar = next ? 0 : cur.filter(r => (r.props.cat || '기타') === c).reduce((s, r) => s + amt(r), 0), drill: DrillSpec = { title: `${c} ${useCur ? '이번 달' : '지난달'} 지출`, kind: 'money', sum: 'amount', filters: [{ key: 'cat', op: 'is', value: c }, { key: 'flow', op: 'not', value: '수입' }, NOB_OFF, { key: 'date', op: 'in', value: `${bf}..${bt}` }] };
     if (x.n >= 3) { const base = x.n / bdays * 7; return { id: c, label: c, mode: 'count', unit: '회', base, min: 0, max: Math.max(Math.ceil(base * 1.5), Math.ceil(base) + 2), step: 0.5, sofar, drill }; }
     return { id: c, label: c, mode: 'pct', unit: '%', base: 100, min: 0, max: 150, step: 5, sofar, drill };
   });

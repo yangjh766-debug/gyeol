@@ -113,7 +113,7 @@ export const SHORT_DUP_MS = 2 * 60 * 1000; // 같은 내용이 이 시간 안에
 export interface ShortIn { text: string; url: string; title: string }
 const URL_IN = /https?:\/\/[^\s<>"'`]+/i;
 // 글 안에 주소가 있어도 그 종류로 두는 것: 금액(가계부)과 앞에 종류를 밝힌 글
-const SAID_KINDS = ['money', 'todo', 'note', 'chore', 'shop', 'food', 'recipe', 'meeting', 'wtask', 'event'];
+export const SAID_KINDS = ['money', 'todo', 'note', 'chore', 'shop', 'food', 'recipe', 'meeting', 'wtask', 'event'];
 // 받은 값 검사. 글자만 받고, 길이를 넘으면 거절한다(status는 서버가 돌려줄 응답 번호)
 export function shortInput(a: unknown): ShortIn | { error: string; status: number } {
   const o = typeof a === 'string' ? { text: a } : a && typeof a === 'object' && !Array.isArray(a) ? a as Record<string, unknown> : null;

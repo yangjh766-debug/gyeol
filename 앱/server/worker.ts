@@ -11,7 +11,7 @@ import { workKinds, workSamples } from '../src/work';
 import { packPlan, packsDue, upgradeWorkKind } from '../src/workday';
 import { checkTranscript, isTiroUrl, PROMPT_MAX, TIRO_ONLY, tiroFromHtml, Topic, transcriptBody, transcriptPrompt } from '../src/transcript';
 import { dinnerContext, dinnerFromAnswer, dinnerPrompt, dinnerReady, foodPhotoJob, foodProps, recipeLinkJob, shopAdds, shopOfDinner } from '../src/cook';
-import { autoJobs, diaryJob, extJob, extOf, menuHidden, prefsOf, REVIEW_JOB, Settings } from '../src/prefs';
+import { autoJobs, diaryJob, extJob, extOf, menuHidden, prefsOf, REVIEW_JOB, Settings, smsSince } from '../src/prefs';
 import { shownIn } from '../src/start';
 import { linkIndex, movedSet, NOTE_JOBS, noteLinkJob, noteRefineJob } from '../src/zettel';
 import { entityGroups, hopName, isNameNode, nameIndex, nameMentions, nameOfNode, pathText, reach, REACH_MAX, relationIndex, RelIndex, relationsOf, sameNamed, similarNames } from '../src/relations';
@@ -29,6 +29,9 @@ import { repeatFollow } from '../src/repeat';
 import { SHORT_DUP_MS, SHORT_MAX, shortDraft, shortInput, shortKey, shortReply } from '../src/capture';
 import { withTemplate } from '../src/schema';
 import { originBlock } from '../src/origin';
+import { cleanSmsList, RawSms } from '../src/cardsms';
+import { cleanNoteList } from '../src/notesdb';
+import { NOTE_QUIET_MS, notePlan, noteReport, SMS_BACK_MS, smsPlan, smsReport } from '../src/pull';
 import { childIndex, newTableKind, PARENT, parentOf, rowPlace, tableIds, tableMarkdown, tablesOf, TABLES } from '../src/rectable';
 import { checkTable, checkText, cleanSummary, ingestPrompt, newKindOf, propsOf, relShareOf, rowKey, rulePlan as ingestRule, TablePlan, targetKind, textRule, titleIndex, typeOf } from '../src/ingest';
 
@@ -525,6 +528,89 @@ async function photoAdd(req: Request, env: Env): Promise<Response> {
 // 일기 초안에 주는 사진 재료: 오늘 찍은 사진과 영상의 수와 시간대만(한국 시간). 사진 자체는 보내지 않는다. 다리가 꺼져 있거나 읽지 못하면 넣지 않는다
 async function photoNote(env: Env, T: string): Promise<string> { const r = await photoDay(env, T, T, 540); return r.status === 200 ? photoBrief(r.out.list as LibPhoto[], 540) : ''; }
 
+/* ---------- 끌어오기: 카드 승인 문자와 메모 앱의 지정 폴더(2026-12-01, 사용자 요청) ----------
+   이 맥의 문자 보관함과 메모 보관함은 다리(도구/클로드다리.mjs)가 읽기만 한다. 서버는 설정에서 켰을 때만, 설정에 적힌 번호와 폴더 이름만 다리에 넘긴다.
+   받은 문자와 메모는 여기서 규칙으로만 해석해(pull.ts) 사용자 기록(owner: 'me')으로 만든다. 클로드를 부르지 않고(다리의 /run, /json을 쓰지 않는다) 문자와 메모의 내용을 다른 곳에 보내지 않는다.
+   자동: 다리가 10분마다 /api/auto/due에 물으면 켜 둔 것을 일로 내주고(prefs.ts의 autoJobs), 다리가 그 주소를 그대로 부른다. 수동: 화면의 버튼이 같은 주소를 부른다.
+   마지막으로 가져온 때와 건수는 docs의 pull 문서(id는 sms, notes)에 적어 동기화로 기기에 전한다. 문자와 메모의 내용은 적지 않는다 */
+const PULL_DOWN = '클로드 다리가 꺼져 있습니다. 맥에서 결 앱을 켜면 가져올 수 있습니다.', PULL_OLD = '끌어오기가 아직 준비되지 않았습니다. 결 앱을 끝내고 다시 켜 주세요.', PULL_BUSY = '이미 가져오는 중입니다. 잠시 뒤 다시 눌러 주세요.';
+type BridgeOut = { ok: true; out: any } | { ok: false; status: number; body: { error: string; down?: true; old?: true; denied?: true; missing?: true } };
+async function askBridge(env: Env, path: string, body: unknown): Promise<BridgeOut> {
+  try {
+    const res = await toBridge(env, path, body);
+    if (res.status === 404) return { ok: false, status: 502, body: { error: PULL_OLD, old: true } };
+    const out: any = await res.json().catch(() => ({}));
+    return out.ok ? { ok: true, out } : { ok: false, status: out.denied ? 403 : 502, body: { error: String(out.text || '보관함을 읽지 못했습니다'), ...(out.denied ? { denied: true as const } : {}), ...(out.missing ? { missing: true as const } : {}) } };
+  } catch { return { ok: false, status: 503, body: { error: PULL_DOWN, down: true } }; }
+}
+const pullGet = async (env: Env, id: string): Promise<any | null> => { const row = await env.DB.prepare("SELECT doc FROM docs WHERE type = 'pull' AND id = ?1").bind(id).first(); try { return row ? JSON.parse(row.doc as string) : null; } catch { return null; } };
+const pullPut = (env: Env, doc: { id: string; updatedAt: number }) => upsert(env, [{ type: 'pull', id: doc.id, doc, updatedAt: doc.updatedAt }]);
+const pulling = new Set<string>(); // 자동과 수동이 겹쳐 같은 것을 두 번 넣지 않게 한 번에 하나만 돌린다
+async function pullSms(env: Env, auto: boolean): Promise<Response> {
+  const { recs, kinds, settings, gone } = await loadAll(env), p = prefsOf(settings), s = p.connect.sms, now = Date.now(), T = kstToday();
+  if (!s.on) return json({ error: '설정의 가계부에서 카드 문자 가져오기를 켜 주세요.', off: true }, 403);
+  if (!s.senders.length) return json({ error: '설정의 가계부에서 카드 문자를 읽을 번호를 추가해 주세요.', none: true }, 400);
+  if (pulling.has('sms')) return json({ error: PULL_BUSY, busy: true }, 409);
+  pulling.add('sms');
+  try {
+    // 번호나 범위를 바꿨으면 처음부터 다시 본다(이미 넣은 문자는 열쇠로 건너뛴다)
+    const old = await pullGet(env, 'sms'), since = smsSince(s, p.monthStart, T), sinceMs = Date.parse(since + 'T00:00:00+09:00'), sig = since + '|' + s.senders.map(x => x.num).sort().join(','), seen = old && old.sig === sig ? Number(old.seen) || 0 : 0;
+    const msgs: RawSms[] = [], got = new Set<string>(); let from = Math.max(sinceMs, seen - SMS_BACK_MS);
+    for (let i = 0; i < 8; i++) {
+      const r = await askBridge(env, '/sms/list', { nums: s.senders.map(x => x.num), from });
+      if (!r.ok) { await pullPut(env, { ...(old || {}), id: 'sms', at: now, ok: false, text: r.body.error, updatedAt: now }); return json(r.body, r.status); }
+      const list = cleanSmsList(r.out.list), fresh = list.filter(m => !got.has(m.key)); for (const m of fresh) { got.add(m.key); msgs.push(m); }
+      if (!r.out.more || !fresh.length) break; from = list[list.length - 1].at;
+    }
+    const money = recs.filter(r => r.kind === 'money'), k = kinds.get('money'), cats = k?.props.find(x => x.key === 'cat')?.options || [];
+    const plan = smsPlan(msgs, money, gone.filter(r => r.kind === 'money'), cats, s.senders, { sinceMs, seen });
+    const add = plan.add.map((a, i): Rec => ({ id: crypto.randomUUID(), kind: 'money', title: a.title, body: a.body, props: { ...blankProps(k), ...a.props }, photos: [], createdAt: now + i, updatedAt: now, owner: 'me', space: 'home' }));
+    // 취소: 원래 지출을 지운 표시로 바꾸고 취소 문자의 열쇠를 적어 둔다
+    const del = plan.del.flatMap(d => { const r = money.find(x => x.id === d.id); return r ? [{ ...r, deleted: true, props: { ...r.props, smsX: d.key }, updatedAt: now } as Rec] : []; });
+    await upsert(env, [...add, ...del].map(r => ({ type: 'rec', id: r.id, doc: r, updatedAt: now })));
+    const text = smsReport(plan.counts), changed = add.length + del.length;
+    await pullPut(env, { id: 'sms', at: now, ok: true, text, sig, seen: plan.last, since, last: changed ? { at: now, n: add.length, text } : old?.last || null, total: (Number(old?.total) || 0) + add.length, updatedAt: now } as any);
+    return json({ ok: true, ...plan.counts, sum: plan.sum, text, since, auto });
+  } finally { pulling.delete('sms'); }
+}
+async function pullNotes(env: Env, auto: boolean): Promise<Response> {
+  const { recs, kinds, settings, gone, holidays } = await loadAll(env), p = prefsOf(settings), n = p.connect.notes, now = Date.now();
+  if (!n.on) return json({ error: '설정의 자료에서 메모 앱에서 가져오기를 켜 주세요.', off: true }, 403);
+  if (pulling.has('notes')) return json({ error: PULL_BUSY, busy: true }, 409);
+  pulling.add('notes');
+  try {
+    const old = await pullGet(env, 'notes'), fail = async (body: { error: string }, status: number) => { await pullPut(env, { ...(old || {}), id: 'notes', at: now, ok: false, text: body.error, updatedAt: now }); return json(body, status); };
+    const r = await askBridge(env, '/notes/list', { folder: n.folder }); if (!r.ok) return fail(r.body, r.status);
+    if (r.out.none) return fail({ error: `메모 앱에 「${n.folder}」 폴더가 없습니다. 아이폰이나 맥의 메모 앱에서 이 이름으로 폴더를 만들어 주세요.`, ...({ none: true }) }, 404);
+    const wk = kinds.get('wtask'), work = !!wk && !wk.hidden && shownIn('wtask', p.hidden), inboxOn = shownIn('inbox', p.hidden) && !kinds.get('inbox')?.hidden;
+    const plan = notePlan(cleanNoteList(r.out.list), recs, gone, { now, quiet: auto ? NOTE_QUIET_MS : 0, inbox: inboxOn, work, projects: work ? recs.filter(x => x.kind === 'wproject').map(x => x.title).filter(Boolean) : [], holidays });
+    // 아이폰 단축어와 같은 길로 만든다: 사용자 기록, 템플릿은 빠른 입력처럼. 이미 있는 작품 기록을 고치는 한 줄(「오펜하이머 봤다」)은 그 기록의 amore에 메모의 열쇠를 더한다
+    const put = new Map<string, Rec>(), count: Record<string, number> = {}; let i = 0;
+    for (const a of plan.add) {
+      const d = a.draft, kind = kinds.has(d.kind) ? d.kind : 'inbox', k = kinds.get(kind)!;
+      if (d.existing) { const cur = put.get(d.existing.id) || d.existing; put.set(cur.id, { ...cur, props: { ...cur.props, ...d.props, amore: [...(Array.isArray(cur.props.amore) ? cur.props.amore : []), [a.note, a.line]].slice(-50) }, updatedAt: now }); }
+      else { const t = withTemplate(k, { body: d.body, props: d.props }), id = crypto.randomUUID(); put.set(id, { id, kind, title: d.title, body: t.body || '', props: { ...blankProps(k), ...t.props, anote: a.note, aline: a.line }, photos: [], createdAt: now + i++, updatedAt: now, owner: 'me', space: 'home' }); }
+      count[kind] = (count[kind] || 0) + 1;
+    }
+    await upsert(env, [...put.values()].map(x => ({ type: 'rec', id: x.id, doc: x, updatedAt: now })));
+    const c = { ...plan.counts, kinds: count }, text = noteReport(c, id => kinds.get(id)?.name || id);
+    await pullPut(env, { id: 'notes', at: now, ok: true, text, folder: n.folder, last: c.added ? { at: now, n: c.added, text } : old?.last || null, total: (Number(old?.total) || 0) + c.added, updatedAt: now } as any);
+    return json({ ok: true, added: c.added, known: c.known, waiting: c.waiting, notes: c.notes, skipped: Number(r.out.skipped) || 0, kinds: count, text, auto });
+  } finally { pulling.delete('notes'); }
+}
+// 설정 화면의 도움: 카드사로 보이는 번호(번호와 건수만)와 메모 앱의 폴더 이름(이름과 메모 수만). 켜 두었을 때만 다리에 넘긴다
+async function pullSenders(env: Env): Promise<Response> {
+  const { settings } = await loadAll(env); if (!prefsOf(settings).connect.sms.on) return json({ error: '설정의 가계부에서 카드 문자 가져오기를 켜 주세요.', off: true }, 403);
+  const r = await askBridge(env, '/sms/senders', {}); if (!r.ok) return json(r.body, r.status);
+  return json({ list: (Array.isArray(r.out.list) ? r.out.list : []).flatMap((x: any) => typeof x?.num === 'string' && /^\+?\d{3,15}$/.test(x.num) ? [{ num: x.num, count: Math.round(Number(x.count) || 0), last: Number(x.last) || 0 }] : []).slice(0, 12) });
+}
+async function pullFolders(env: Env): Promise<Response> {
+  const { settings } = await loadAll(env), n = prefsOf(settings).connect.notes; if (!n.on) return json({ error: '설정의 자료에서 메모 앱에서 가져오기를 켜 주세요.', off: true }, 403);
+  const r = await askBridge(env, '/notes/folders', {}); if (!r.ok) return json(r.body, r.status);
+  const folders = (Array.isArray(r.out.folders) ? r.out.folders : []).flatMap((x: any) => typeof x?.name === 'string' && x.name.length <= 40 ? [{ name: x.name, count: Math.round(Number(x.count) || 0) }] : []).slice(0, 200), want = n.folder.toLowerCase(), mine = folders.filter((f: { name: string }) => f.name.toLowerCase() === want);
+  return json({ folders, folder: n.folder, has: mine.length > 0, count: mine.reduce((s: number, f: { count: number }) => s + f.count, 0) });
+}
+
 // 규칙이 돈 흔적: 규칙이 남긴 클로드 요청(지운 것 포함)에서 규칙과 대상과 날짜를 뽑는다. 같은 기록에 같은 규칙이 두 번 돌지 않게 하고 하루 한도를 세는 데 쓴다
 const ruleRuns = (recs: Rec[], gone: Rec[]): RuleRun[] => [...recs, ...gone].filter(r => r.kind === 'ask' && r.props.rule).map(r => ({ rule: String(r.props.rule), target: r.props.targetId || null, date: String(r.props.date || '') }));
 
@@ -977,7 +1063,7 @@ export default {
         diaryAsked: recs.some(r => r.kind === 'ask' && r.props.date === T && r.title.startsWith('일기 초안')), reviewedLately: recs.some(r => r.kind === 'ask' && r.title.startsWith('돌아보기') && String(r.props.date) >= weekAgo), dinnerToday: recs.some(r => r.kind === 'dinner' && r.props.date === T), cookReady: dinnerReady(recs),
         focusToday: coreOf(fc, T).length > 0, focusReady: focusOn(kinds, hidden) && focusCandidates(focusTasks(recs, kinds, hidden), kinds, T, [], fc).length > 0,
         agendaToday: !!(await agendaGet(env, T)), agendaReady: focusOn(kinds, hidden), packDue: kinds.has('wpack') && packsDue(recs.filter(r => r.kind === 'wpack'), [...recs, ...gone].filter(r => r.kind === 'wtask'), T, prefsOf(settings).weekStart).length > 0 });
-      const JOB: Record<string, [string, unknown]> = { quiz: ['/api/quiz', {}], agenda: ['/api/agenda', {}], focus: ['/api/focus', {}], dinner: ['/api/dinner', {}], diary: ['/api/ask', { auto: 'diary' }], review: ['/api/ask', { auto: 'review' }], pack: ['/api/work/pack', {}] };
+      const JOB: Record<string, [string, unknown]> = { sms: ['/api/pull/sms', { auto: true }], notes: ['/api/pull/notes', { auto: true }], quiz: ['/api/quiz', {}], agenda: ['/api/agenda', {}], focus: ['/api/focus', {}], dinner: ['/api/dinner', {}], diary: ['/api/ask', { auto: 'diary' }], review: ['/api/ask', { auto: 'review' }], pack: ['/api/work/pack', {}] };
       // 말로 만든 규칙: 지금 조건이 맞는 것을 고른다(판단은 rules.ts의 rulesDue). 회의 정리는 기본 제공 규칙이라 같은 틀에서 돈다
       const rules = rulesOf(settings), marks = new Map<string, Mark>();
       if (rules.some(r => r.on && r.when.type === 'set')) for (const row of (await env.DB.prepare("SELECT doc FROM docs WHERE type = 'mark'").all()).results as { doc: string }[]) { const k: Mark = JSON.parse(row.doc); marks.set(markId(k.rec, k.key), k); }
@@ -987,7 +1073,7 @@ export default {
       const ruled = (rules.some(r => r.on) ? rulesDue(rules, recs, ruleRuns(recs, gone), { now: Date.now(), today: T, hour, dow, cap: ruleCap(settings), marks, related }) : []).filter(d => !d.rule.scope || !d.rec || (rix && scopeTargets(rix, d.rec, d.rule.scope).length));
       const ruleJobs = ruled.map(d => d.rule.builtin === 'meeting' ? { name: '규칙: 회의 정리', path: '/api/meeting', body: { id: d.rec!.id, rule: 'meeting' } } : { name: '규칙: ' + d.rule.name.slice(0, 40), path: '/api/ask', body: { auto: 'rule', rule: d.rule.id, ...(d.rec ? { target: d.rec.id } : {}) } });
       // jobs는 다리가 그대로 실행할 주소와 내용이다. due는 예전 다리(이름만 받던 때)를 위해 남겨 둔다
-      return json({ jobs: [...names.map(n => ({ name: n, path: JOB[n][0], body: JOB[n][1] })), ...ruleJobs], due: names.filter(n => n !== 'dinner' && n !== 'focus' && n !== 'agenda' && n !== 'pack'), backup: settings?.auto?.backup !== false, keep: prefsOf(settings).backupKeep, photos: prefsOf(settings).backup.photos, icloud: prefsOf(settings).backup.icloud, today: T });
+      return json({ jobs: [...names.map(n => ({ name: n, path: JOB[n][0], body: JOB[n][1] })), ...ruleJobs], due: names.filter(n => n !== 'dinner' && n !== 'focus' && n !== 'agenda' && n !== 'pack' && n !== 'sms' && n !== 'notes'), backup: settings?.auto?.backup !== false, keep: prefsOf(settings).backupKeep, photos: prefsOf(settings).backup.photos, icloud: prefsOf(settings).backup.icloud, today: T });
     }
     if (path === '/api/quiz/today') return quizToday(env, false);
     if (path === '/api/quiz' && req.method === 'POST') { const a: any = await req.json().catch(() => ({})); return quizToday(env, true, !!a.again); }
@@ -1016,6 +1102,11 @@ export default {
     }
     const ph = path.match(/^\/api\/photos\/thumb\/([0-9A-Fa-f-]{36})$/); if (ph) return photoThumb(env, ph[1]);
     if (path === '/api/photos/add' && req.method === 'POST') return photoAdd(req, env);
+    // 끌어오기: 카드 승인 문자와 메모 앱. 설정에서 켰을 때만 다리로 넘긴다
+    if (path === '/api/pull/sms' && req.method === 'POST') { const a: any = await req.json().catch(() => ({})); return pullSms(env, a?.auto === true); }
+    if (path === '/api/pull/notes' && req.method === 'POST') { const a: any = await req.json().catch(() => ({})); return pullNotes(env, a?.auto === true); }
+    if (path === '/api/pull/senders') return pullSenders(env);
+    if (path === '/api/pull/folders') return pullFolders(env);
     if (path === '/api/ask' && req.method === 'POST') return ask(req, env);
     if (path === '/api/parse' && req.method === 'POST') return parseWords(req, env);
     if (path === '/api/ask/pending') return json(await pendingAsks(env));

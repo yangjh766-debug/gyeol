@@ -1,5 +1,7 @@
 import type { Lens } from './lens';
 import type { Rule } from './rules';
+import { cleanNum, SENDER_MAX } from './cardsms';
+import { cleanFolder, NOTE_FOLDER } from './notesdb';
 
 // 설정 값을 해석하는 계산. 화면(store.ts)과 서버(worker.ts)가 함께 쓰고, 화면과 떨어져 있어 logic.test.ts로 시험한다.
 // 동기화되는 설정은 여기의 Settings에, 기기마다 다른 화면 모양(밝기, 글자 크기, 강조색, 처음 화면)은 device.ts에 둔다.
@@ -18,7 +20,7 @@ export interface Settings {
   nav?: { hidden?: string[]; order?: string[]; groups?: string[]; shown?: string[] }; // 메뉴에서 숨긴 종류, 종류의 순서, 묶음의 순서, 기본으로 메뉴에 내놓지 않는 종류(OFF_MENU) 가운데 사용자가 메뉴에 꺼낸 것
   lenses?: Record<string, Lens[]>;       // 종류마다 저장한 보기(필터, 정렬, 그룹에 이름을 붙인 것)
   goal?: Goal | null;                    // 시뮬레이션에서 저장한 이번 달 지출 목표. 그 달의 예산으로 쓴다
-  connect?: { calendar?: boolean; mail?: boolean; photos?: boolean; calendarWrite?: boolean }; // 일기 초안과 돌아보기에 달력과 메일을 재료로 쓸지, 하루 일정표와 캘린더 화면에 달력 일정을 가져올지(달력), 이 맥의 사진 앱에서 사진을 가져올지(photos), 기록을 구글 캘린더로 보낼지(calendarWrite, 2026-12-01. 달력 읽기와 따로). 모두 기본은 꺼짐
+  connect?: { calendar?: boolean; mail?: boolean; photos?: boolean; calendarWrite?: boolean; sms?: Partial<SmsSet>; notes?: Partial<NotesSet> }; // sms: 카드 승인 문자를 가계부로 가져올지와 번호 목록(2026-12-01), notes: 메모 앱의 지정 폴더를 끌어올지와 폴더 이름. 아래 smsOf와 notesOf가 읽는다. 둘 다 기본은 꺼짐. 일기 초안과 돌아보기에 달력과 메일을 재료로 쓸지, 하루 일정표와 캘린더 화면에 달력 일정을 가져올지(달력), 이 맥의 사진 앱에서 사진을 가져올지(photos), 기록을 구글 캘린더로 보낼지(calendarWrite, 2026-12-01. 달력 읽기와 따로). 모두 기본은 꺼짐
   focus?: { hours?: number };            // 오늘의 핵심 3가지: 하루 근무 시간(여유 시간을 계산할 때 쓴다)
   work?: { waitDays?: number };          // 업무 공간: 회신을 며칠 넘게 기다리면 오늘 화면에서 위로 올리고 인사이트에 낼지(기본 3일)
   rules?: Partial<Rule>[];               // 말로 만든 자동화 규칙. 읽을 때는 rules.ts의 rulesOf를 거친다(기본 제공 규칙인 회의 정리는 켠 값과 켠 때만 적는다)
@@ -31,6 +33,21 @@ export interface Settings {
   favs?: Fav[];                          // 즐겨찾기(fav.ts): 기록 안의 표(표 종류 id와 부모 기록 id)와 기록. 옆 메뉴와 더보기 맨 위에 이 차례로 보인다. 읽을 때는 favsOf를 거친다
   backup?: { photos?: boolean; icloud?: boolean }; // 자동 백업에 사진을 넣을지(photos), 완성된 백업 파일을 iCloud Drive 폴더에 복사할지(icloud). 둘 다 기본은 꺼짐이고, 복사는 맥의 다리(도구/백업.mjs)가 한다
 }
+// 카드 승인 문자 가져오기(cardsms.ts, pull.ts). on: 켬, senders: 읽을 번호(이 번호의 문자만 읽는다)와 이름과 예산에 넣을지, from: 처음 가져올 범위(on은 켠 날부터, month는 켠 날이 든 가계부의 한 달부터), onDay: 켠 날
+export interface SmsSender { num: string; name: string; budget: boolean }
+export interface SmsSet { on: boolean; senders: SmsSender[]; from: 'on' | 'month'; onDay: string }
+// 메모 앱의 지정 폴더 끌어오기(notesdb.ts, pull.ts). 그 폴더의 메모만 읽는다. 폴더 이름의 기본값은 결
+export interface NotesSet { on: boolean; folder: string }
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+// 저장된 값 검사: 번호는 숫자만(앞의 +는 그대로), 같은 번호는 한 번만, 열 개까지. 이름은 12자까지
+export function smsOf(raw: unknown): SmsSet {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as any, senders: SmsSender[] = [];
+  for (const x of Array.isArray(r.senders) ? r.senders : []) { const num = cleanNum(x?.num); if (num && !senders.some(s => s.num === num) && senders.length < SENDER_MAX) senders.push({ num, name: String(x?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 12), budget: x?.budget !== false }); }
+  return { on: r.on === true, senders, from: r.from === 'month' ? 'month' : 'on', onDay: typeof r.onDay === 'string' && DAY.test(r.onDay) ? r.onDay : '' };
+}
+export function notesOf(raw: unknown): NotesSet { const r = (raw && typeof raw === 'object' ? raw : {}) as any; return { on: r.on === true, folder: cleanFolder(r.folder) || NOTE_FOLDER }; }
+// 문자를 어느 날부터 가져올지: 켠 날부터, 또는 켠 날이 든 가계부의 한 달의 첫날부터. 켠 날이 적혀 있지 않으면 오늘부터(지난 문자를 한꺼번에 넣지 않는다)
+export function smsSince(s: SmsSet, monthStart: number, today: string): string { const day = s.onDay || today; return s.from === 'month' ? monthRange(periodOf(day, monthStart), monthStart)[0] : day; }
 // 즐겨찾기 하나: 기록 안의 표(t: 'table', 표 종류 id와 부모 기록 id) 또는 기록(t: 'rec')
 export type Fav = { t: 'table'; kind: string; parent: string } | { t: 'rec'; id: string };
 export const favKey = (f: Fav): string => f.t === 'table' ? `table:${f.kind}:${f.parent}` : `rec:${f.id}`;
@@ -63,7 +80,7 @@ export interface Prefs {
   quiz: { level: string; types: string[] };
   cook: { serves: number; avoid: string; days: number[] };
   diaryLen: string; monthStart: number; backupKeep: number; hidden: string[]; order: string[]; groups: string[]; shown: string[];
-  lenses: Record<string, Lens[]>; connect: { calendar: boolean; mail: boolean; photos: boolean; calendarWrite: boolean };
+  lenses: Record<string, Lens[]>; connect: { calendar: boolean; mail: boolean; photos: boolean; calendarWrite: boolean; sms: SmsSet; notes: NotesSet };
   revisit: { perm: boolean; quiz: boolean; limit: number };
   alias: Record<string, string>;
   routines: Routine[]; fixed: FixedCost[]; backup: { photos: boolean; icloud: boolean };
@@ -85,7 +102,7 @@ export function prefsOf(s: Partial<Settings> | null | undefined): Prefs {
     monthStart: Math.max(1, Math.min(28, Math.round(Number(s?.monthStart) || 1))),
     backupKeep: Math.max(1, Math.min(365, Math.round(Number(s?.backupKeep) || 14))),
     hidden: s?.nav?.hidden || [], order: s?.nav?.order || [], groups: groupOrder(s?.nav?.groups), shown: Array.isArray(s?.nav?.shown) ? s!.nav!.shown!.filter(x => typeof x === 'string') : [],
-    lenses: s?.lenses && typeof s.lenses === 'object' ? s.lenses : {}, connect: { calendar: s?.connect?.calendar === true, mail: s?.connect?.mail === true, photos: s?.connect?.photos === true, calendarWrite: s?.connect?.calendarWrite === true },
+    lenses: s?.lenses && typeof s.lenses === 'object' ? s.lenses : {}, connect: { calendar: s?.connect?.calendar === true, mail: s?.connect?.mail === true, photos: s?.connect?.photos === true, calendarWrite: s?.connect?.calendarWrite === true, sms: smsOf(s?.connect?.sms), notes: notesOf(s?.connect?.notes) },
     revisit: { perm: s?.revisit?.perm !== false, quiz: s?.revisit?.quiz !== false, limit: Math.max(1, Math.min(30, Math.round(Number(s?.revisit?.limit) || 5))) },
     alias: aliasOf(s?.alias),
     routines: routinesOf(s?.routines), fixed: fixedOf(s?.fixed), backup: { photos: s?.backup?.photos === true, icloud: s?.backup?.icloud === true },
@@ -126,6 +143,9 @@ export function aliasOf(raw: unknown): Record<string, string> {
 export interface AutoState { hour: number; dow: number; quizToday: boolean; diaryToday: boolean; diaryAsked: boolean; reviewedLately: boolean; dinnerToday: boolean; cookReady: boolean; focusToday?: boolean; focusReady?: boolean; agendaToday?: boolean; agendaReady?: boolean; packDue?: boolean }
 export function autoJobs(s: Partial<Settings> | null | undefined, st: AutoState): string[] {
   const p = prefsOf(s), on = (k: string) => s?.auto?.[k] !== false, due: string[] = [];
+  // 카드 문자와 메모 앱 끌어오기: 설정에서 켰으면 다리가 물을 때마다(10분마다) 한다. 클로드를 부르지 않아 구독 사용량을 쓰지 않으므로 시각을 두지 않고, 클로드를 부르는 일에 밀리지 않게 맨 앞에 둔다
+  if (p.connect.sms.on && p.connect.sms.senders.length) due.push('sms');
+  if (p.connect.notes.on) due.push('notes');
   if (on('quiz') && st.hour >= p.times.quiz && !st.quizToday) due.push('quiz');
   // 달력 일정 가져오기: 설정에서 달력을 켰고 핵심 3가지를 쓰고 있을 때(agendaReady는 서버가 판단한다), 오늘 가져온 적이 없으면 아침에 한 번. 제안보다 먼저 해서 제안이 일정을 피해 시간을 잡게 한다
   if (p.connect.calendar && st.hour >= p.times.focus && st.agendaToday === false && st.agendaReady) due.push('agenda');

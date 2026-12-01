@@ -26,6 +26,7 @@ import { favItems, FavItem, liveFavs, tableList, TableRow } from './fav';
 import { calIndex, CalIndex, Space } from './calendar';
 import { nextNote, repeatFollow } from './repeat';
 import { cascadeIds, ChildIndex, childIndex, foldRows, PARENT, rowCount, rowsIn, tableIds, TABLES } from './rectable';
+import { PullState, pullStateOf } from './pull';
 
 export type { Settings };
 export const S = {
@@ -148,8 +149,17 @@ export function setAgendas(list: unknown[], keep = true) {
   bump();
 }
 
+// 끌어오기의 상태(pull.ts): 카드 문자와 메모 앱에서 마지막으로 가져온 때와 건수. 서버가 적은 것을 동기화로 받아 기기에 둔다(기기에서는 고치지 않는다. 샘플 판만 직접 적는다)
+const pulls = new Map<string, PullState>();
+export const pullOf = (id: 'sms' | 'notes'): PullState | null => pulls.get(id) || null;
+export function setPull(d: unknown, keep = true) {
+  const s = pullStateOf(d), old = s ? pulls.get(s.id) : null; if (!s || (old && old.updatedAt > s.updatedAt)) return;
+  pulls.set(s.id, s); if (keep) db.put('meta', [...pulls.values()], 'pull').catch(() => {});
+  bump();
+}
+
 // 서버와 맞출 것 표시
-export type DocType = 'rec' | 'kind' | 'settings' | 'blob' | 'agenda';
+export type DocType = 'rec' | 'kind' | 'settings' | 'blob' | 'agenda' | 'pull';
 const gens = new Map<string, number>();
 let onDirty: () => void = () => {};
 export const setDirtyHook = (f: () => void) => { onDirty = f; };
@@ -165,8 +175,9 @@ const withDefaults = (k: Kind): Kind => upgradeWorkKind(k, workDefs.get(k.id));
 function fillWorkKinds() { if (![...S.kinds.values()].some(k => k.space === 'work')) return; for (const d of workDefs.values()) if (!S.kinds.has(d.id)) S.kinds.set(d.id, d); }
 export function keepKind(id: string) { const k = S.kinds.get(id); if (k && !k.builtin && k.updatedAt === 0) saveKind(k); }
 export async function init() {
-  const [recs, kinds, settings, days] = await Promise.all([db.getAll<Rec>('recs'), db.getAll<Kind>('kinds'), db.get<Settings>('meta', 'settings'), db.get<unknown[]>('meta', 'agenda').catch(() => null)]);
+  const [recs, kinds, settings, days, pl] = await Promise.all([db.getAll<Rec>('recs'), db.getAll<Kind>('kinds'), db.get<Settings>('meta', 'settings'), db.get<unknown[]>('meta', 'agenda').catch(() => null), db.get<unknown[]>('meta', 'pull').catch(() => null)]);
   for (const d of Array.isArray(days) ? days : []) { const a = agendaOf(d); if (a) agendas.set(a.date, a); }
+  for (const d of Array.isArray(pl) ? pl : []) { const x = pullStateOf(d); if (x) pulls.set(x.id, x); }
   const defs = builtinKinds();
   for (const k of defs) S.kinds.set(k.id, k);
   // 업무 공간의 종류는 만든 차례(업무, 프로젝트, 회사, 결정 기록)로 둔다. 기기 저장소는 id 순서로 돌려주므로 다시 열 때마다 메뉴 순서가 뒤집히지 않게 맞춘다
@@ -386,6 +397,7 @@ export async function applyRemote(changes: { type: DocType; id: string; doc: any
     else if (c.type === 'kind') { const l = S.kinds.get(c.id); if (!l || c.doc.updatedAt > l.updatedAt) { const d = builtinKinds().find(x => x.id === c.id); const k = d ? mergeBuiltin(c.doc, d) : withDefaults(c.doc); S.kinds.set(c.id, k); kinds.push(k); n++; } }
     else if (c.type === 'settings') { if (c.doc.updatedAt > S.settings.updatedAt) { S.settings = c.doc; await db.put('meta', c.doc, 'settings'); n++; } }
     else if (c.type === 'agenda') setAgenda(c.doc);
+    else if (c.type === 'pull') setPull(c.doc);
   }
   await db.bulkPut('recs', recs); await db.bulkPut('kinds', kinds);
   if (kinds.length) fillWorkKinds();

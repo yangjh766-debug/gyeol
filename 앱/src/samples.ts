@@ -6,6 +6,8 @@ import { RecInput } from './store';
 import type { Agenda } from './plan';
 import type { FixedCost, Routine } from './prefs';
 import { firstFrom, repOf } from './repeat';
+import type { RawSms } from './cardsms';
+import type { RawNote } from './notesdb';
 
 type In = RecInput & { kind: string; id?: string };
 // 날짜(YYYY-MM-DD)의 다음 주 수요일(한 주는 월요일부터)
@@ -237,3 +239,29 @@ export const SAMPLE_REL: { kind: string; prop: Prop; links: [string, string[]][]
   links: [['예산을 속도로 보는 법', ['불변의 법칙']], ['제텔카스텐 입문', ['스토너', '사피엔스']]],
 };
 export const SAMPLE_COLS: Record<string, unknown> = { movie: { cs: { calc: { rating: 'avg', tags: 'filled' } } } };
+
+/* ---------- 끌어오기의 예시(샘플 판) ----------
+   샘플 판은 문자 보관함과 메모 보관함을 읽지 않는다. 아래의 지어낸 문자와 메모로 같은 계산(pull.ts)을 돌려 어떻게 들어오는지만 보여 준다.
+   번호, 카드 이름, 가맹점, 금액, 이름은 모두 지어낸 것이다(실제 문자와 메모를 옮겨 적지 않는다) */
+export const SAMPLE_SENDERS: { num: string; name: string; count: number; budget: boolean }[] = [{ num: '+8215550100', name: '가나카드', count: 42, budget: true }, { num: '+8215550199', name: '다라카드', count: 17, budget: false }];
+export function sampleSms(T = today()): RawSms[] {
+  const md = `${T.slice(5, 7)}/${T.slice(8, 10)}`, at = (hm: string) => Date.parse(`${T}T${hm}:00+09:00`), [a, b] = SAMPLE_SENDERS;
+  const A = (hm: string, kind: string, won: string, plan: string, shop: string): RawSms => ({ key: `sample-a-${T}-${hm}-${kind}`, num: a.num, at: at(hm), text: `[Web발신]\n가나카드(1234)${kind} 김*수 ${won}원(${plan})${md} ${hm} ${shop} 누적1,204,500원` });
+  const B = (hm: string, won: string, shop: string): RawSms => ({ key: `sample-b-${T}-${hm}`, num: b.num, at: at(hm), text: `[Web발신]\n다라1*2*승인 김*수 ${won}원 일시불 ${md} ${hm} ${shop} 누적233,800원` });
+  return [
+    A('08:40', '승인', '4,500', '일시불', '모퉁이커피'), A('12:10', '승인', '12,300', '일시불', '동네빵집'), B('13:05', '27,000', '을지면옥'),
+    A('14:02', '승인', '9,900', '일시불', '구름문구'), A('14:20', '취소', '9,900', '일시불', '구름문구'), B('15:20', '6,800', '역앞택시'),
+    { key: `sample-a-${T}-ad`, num: a.num, at: at('16:00'), text: '(광고)[가나카드] 12월 무이자 할부 안내\n자세한 내용은 앱에서 확인해 주세요.' },
+    { key: `sample-a-${T}-abroad`, num: a.num, at: at('17:11'), text: `[Web발신]\n가나(1234)해외승인 김*수 12.50 달러      (US)${md} 17:11 SAMPLE SHOP 누적1,204,500원` },
+    A('19:30', '승인', '38,000', '03개월', '한강서점'),
+  ];
+}
+export const SAMPLE_NOTE_FOLDERS: { name: string; count: number }[] = [{ name: '결', count: 3 }, { name: '메모', count: 24 }, { name: '여행 준비', count: 5 }];
+export function sampleNotes(now = Date.now()): RawNote[] {
+  const h = 3600000;
+  return [
+    { id: 'sample-note-0001', mod: now - 5 * h, made: now - 5 * h, text: '치약이랑 건전지 사기' },
+    { id: 'sample-note-0002', mod: now - 3 * h, made: now - 4 * h, text: '점심 김밥 4,500원\n할 일: 세탁소 들르기\n메모: 발표 첫 장은 질문으로 시작' },
+    { id: 'sample-note-0003', mod: now - 1 * h, made: now - 2 * h, text: '주말 나들이 생각\n수목원은 오전에 가야 한적하다\n도시락은 전날 준비' },
+  ];
+}

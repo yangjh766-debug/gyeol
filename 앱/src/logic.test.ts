@@ -3661,3 +3661,237 @@ describe('다른 웹 사이트가 보낸 요청 거르기(origin.ts)', () => {
     expect(f({ host: '192.168.0.12:8787', origin: 'https://example.com', open: true })).not.toBe('');
   });
 });
+
+import { cleanNum, cleanSmsList, hexBytes, numForms, parseCardSms, RawSms, rowsToSenders, rowsToSms, sameNum, senderQuery, smsQuery, typedText } from './cardsms';
+import { cleanFolder, cleanNoteList, cleanNoteText, COLS_QUERY, folderPks, FOLDERS_QUERY, noteCols, notesQuery, noteText, RawNote, rowsToFolders, rowsToNotes } from './notesdb';
+import { lineKey, noteMemory, notePlan, noteReport, NOTE_QUIET_MS, pullStateOf, smsPlan, smsReport, pullWhen } from './pull';
+import { notesOf, smsOf, smsSince } from './prefs';
+import { sameShop } from './cardfile';
+import { sampleNotes, sampleSms, SAMPLE_SENDERS } from './samples';
+import { inBudget, NOB_OFF } from './model';
+
+// 아래의 문자와 메모는 모두 지어낸 것이다(실제 문자의 모양만 따랐다. 카드 이름, 가맹점, 금액, 이름, 번호는 실제가 아니다)
+describe('끌어오기: 카드 승인 문자', () => {
+  const KST = (s: string) => Date.parse(s + '+09:00'), AT = KST('2026-12-01T14:23:00');
+  const A = '[Web발신]\n가나카드(1234)승인 김*수 12,300원(일시불)12/01 14:22 동네빵집 누적1,234,500원';
+  const B = '[Web발신]\n다라1*2*승인 김*수 4,500원 일시불 12/01 09:05 모퉁이커피(본점) 누적56,700원';
+  const hex = (b: number[] | Uint8Array) => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+  // 문자 앱의 본문 덩어리를 흉내 낸 바이트: 머리, 클래스 이름, '+' 표시, 길이, UTF-8 글자, 꼬리
+  const blob = (text: string, cls = 'NSString') => { const u = new TextEncoder().encode(text), len = u.length < 0x80 ? [u.length] : u.length < 0x10000 ? [0x81, u.length & 255, u.length >> 8] : [0x82, u.length & 255, (u.length >> 8) & 255, (u.length >> 16) & 255, u.length >>> 24];
+    return new Uint8Array([0x04, 0x0b, ...new TextEncoder().encode('streamtyped'), 0x81, 0xe8, 0x03, 0x84, 0x01, 0x40, 0x84, 0x84, 0x84, 0x12, ...new TextEncoder().encode('NSAttributedString'), 0x00, 0x84, 0x84, 0x08, ...new TextEncoder().encode('NSObject'), 0x00, 0x85, 0x92, 0x84, 0x84, 0x84, cls.length, ...new TextEncoder().encode(cls), 0x01, 0x95, 0x84, 0x01, 0x2b, ...len, ...u, 0x86, 0x84, 0x02, 0x69, 0x49, 0x01, 0x0c]); };
+
+  it('번호: 숫자만 받고, 보관함에 적혀 있을 모양들을 함께 찾는다', () => {
+    expect(cleanNum('1555-0100')).toBe('15550100'); expect(cleanNum(' +82 1555 0100 ')).toBe('+8215550100'); expect(cleanNum("1555' OR '1'='1")).toBeNull(); expect(cleanNum('12')).toBeNull(); expect(cleanNum(15550100)).toBeNull(); expect(cleanNum('1'.repeat(16))).toBeNull();
+    expect(numForms('1555-0100')).toEqual(['15550100', '+8215550100']); expect(numForms('+8215550100')).toEqual(['+8215550100', '15550100', '015550100']); expect(numForms('010-5550-0100')).toEqual(['01055500100', '+821055500100', '1055500100']); expect(numForms('+15550100')).toEqual(['+15550100']);
+    expect(sameNum('1555-0100', '+8215550100')).toBe(true); expect(sameNum('15550100', '15550199')).toBe(false); expect(sameNum('', '')).toBe(false);
+  });
+  it('질의: 검사한 번호와 정수만 들어가고 읽기만 한다', () => {
+    const q = smsQuery(['1555-0100', "0' OR 1=1 --"], KST('2026-12-01T00:00:00'));
+    expect(q).toContain("h.id IN ('15550100', '+8215550100')"); expect(q).not.toMatch(/OR 1=1|--/); expect(q).toContain('m.is_from_me = 0'); expect(q).toMatch(/m\.date >= 817743600000000000 /); expect(q).toMatch(/LIMIT 400;$/); expect(q).toMatch(/^SELECT /);
+    expect(q).not.toMatch(/INSERT|UPDATE|DELETE|ATTACH|PRAGMA/i); expect(smsQuery(['15550100'], 0, 5)).toMatch(/LIMIT 5;$/);
+    expect(() => smsQuery(["x' --"], 0)).toThrow(); expect(() => smsQuery(['15550100'], NaN)).toThrow();
+    const s = senderQuery(KST('2026-01-01T00:00:00')); expect(s).toContain("X'EC8AB9EC9DB8'"); expect(s).toContain('GROUP BY h.id'); expect(s).not.toMatch(/m\.text AS|attributedBody AS/); // 번호와 건수만
+    expect(rowsToSenders([{ n: '+8215550100', c: 42, d: 817743600000 }, { n: "x'", c: 9 }, { n: '15550199', c: 0 }])).toEqual([{ num: '+8215550100', count: 42, last: KST('2026-12-01T00:00:00') }]);
+  });
+  it('본문 덩어리에서 글자를 꺼낸다: 짧은 길이, 두 바이트 길이, 다른 클래스 이름', () => {
+    expect(typedText(blob(A))).toBe(A); const long = '가'.repeat(120); expect(typedText(blob(long))).toBe(long); expect(typedText(blob('짧은 글', 'NSMutableString'))).toBe('짧은 글');
+    // 실제 보관함의 모양: NSMutableString과 NSString이 이어 적히고 글자는 NSString 뒤에 온다
+    const two = blob(A), at = two.findIndex((_, i) => String.fromCharCode(...two.slice(i, i + 8)) === 'NSString'), chain = new Uint8Array([...two.slice(0, at - 1), 0x0f, ...new TextEncoder().encode('NSMutableString'), 0x01, 0x84, 0x84, 0x08, ...two.slice(at)]); expect(typedText(chain)).toBe(A);
+    expect(typedText(new Uint8Array([1, 2, 3]))).toBeNull(); expect(typedText(blob(A).slice(0, 80))).toBeNull(); expect(typedText(hexBytes(hex(blob(B))))).toBe(B); expect(hexBytes('zz').length).toBe(0); expect(hexBytes('abc').length).toBe(0);
+  });
+  it('보관함의 줄을 문자로: 글자 칸이 비면 덩어리에서 꺼내고, 못 꺼낸 것은 센다', () => {
+    const r = rowsToSms([{ g: 'AAAAAAAA-0000-4000-8000-000000000001', n: '+8215550100', d: 817795380000, t: A, b: null }, { g: 'AAAAAAAA-0000-4000-8000-000000000002', n: '+8215550199', d: 817795381000, t: null, b: hex(blob(B)) },
+      { g: 'AAAAAAAA-0000-4000-8000-000000000003', n: '+8215550100', d: 817795382000, t: '', b: '' }, { g: "x' --", n: '+8215550100', d: 1, t: A }, { g: 'AAAAAAAA-0000-4000-8000-000000000005', n: 'abc', d: 1, t: A }]);
+    expect(r.blank).toBe(1); expect(r.list.map(x => x.text)).toEqual([A, B]); expect(r.list[0]).toMatchObject({ key: 'AAAAAAAA-0000-4000-8000-000000000001', num: '+8215550100', at: KST('2026-12-01T14:23:00') });
+    expect(cleanSmsList([...r.list, { key: 'k', num: '1', at: 1, text: 'x' }, null])).toEqual(r.list); expect(rowsToSms(null)).toEqual({ list: [], blank: 0 });
+  });
+  it('문자 한 건 해석: 승인, 취소, 할부, 날짜와 시각, 가맹점', () => {
+    expect(parseCardSms(A, AT)).toEqual({ ok: true, kind: 'pay', amount: 12300, title: '동네빵집', date: '2026-12-01', time: '14:22', plan: '일시불' });
+    expect(parseCardSms(B, AT)).toEqual({ ok: true, kind: 'pay', amount: 4500, title: '모퉁이커피(본점)', date: '2026-12-01', time: '09:05', plan: '일시불' });
+    expect(parseCardSms('[Web발신]\n가나카드(1234)취소 김*수 12,300원(일시불)12/01 15:10 동네빵집 누적1,222,200원', AT)).toMatchObject({ ok: true, kind: 'cancel', amount: 12300, title: '동네빵집', time: '15:10' });
+    expect(parseCardSms('가나카드(1234)승인 김*수 380,000원(03개월)12/01 19:30 한강서점 누적1,584,500원', AT)).toMatchObject({ amount: 380000, plan: '3개월', title: '한강서점' });
+    expect(parseCardSms('[Web발신]\n[마바카드]\n5*6*승인\n김*수님\n1,200,000원 할부\n11/30 23:58\n늦은밤가구\n누적 2,400,000원', AT)).toMatchObject({ ok: true, amount: 1200000, plan: '할부', date: '2026-11-30', time: '23:58', title: '늦은밤가구' });
+    expect(parseCardSms('[Web발신]\n[다라카드] 다라 1*2* 취소 김*수 9,900원 12/01 구름문구', AT)).toMatchObject({ ok: true, kind: 'cancel', amount: 9900, date: '2026-12-01', time: '', title: '구름문구' });
+    // 날짜가 없는 문자는 받은 때를 쓰고, 이름과 금액 사이의 말이 가맹점이다
+    expect(parseCardSms('[Web발신]\n가나카드(1234)승인 김*수님 통신요금 자동납부 55,000원 정상 승인', AT)).toEqual({ ok: true, kind: 'pay', amount: 55000, title: '통신요금 자동납부', date: '2026-12-01', time: '14:23', plan: '' });
+    // 12월 31일 결제 문자가 1월 1일에 오면 지난해 날짜다
+    expect(parseCardSms('가나카드(1234)승인 김*수 5,000원(일시불)12/31 23:59 새해떡집 누적5,000원', KST('2027-01-01T00:00:30'))).toMatchObject({ date: '2026-12-31', time: '23:59' });
+    // 가맹점 이름의 잘린 괄호와 밑줄은 뗀다. 누적 뒤의 숫자는 금액이 아니다
+    expect(parseCardSms('다라1*2*승인 김*수 7,000원 일시불 12/01 12:00 가나다푸드_ 누적7,000원', AT)).toMatchObject({ title: '가나다푸드', amount: 7000 }); expect(parseCardSms('다라1*2*승인 김*수 7,000원 일시불 12/01 12:00 가나다(  누적7,000원', AT)).toMatchObject({ title: '가나다' });
+    expect(parseCardSms('가나체크(1234)승인 김*수 3,300원 12/01 08:00 아침김밥 잔액120,000원', AT)).toMatchObject({ amount: 3300, title: '아침김밥', plan: '' });
+  });
+  it('해외 통화, 광고, 거절, 0원, 카드 문자가 아닌 것은 지출로 읽지 않는다', () => {
+    expect(parseCardSms('[Web발신]\n가나(1234)해외승인 김*수 12.50 달러      (US)12/01 03:11 SAMPLE SHOP* 누적1,234,500원', AT)).toEqual({ ok: false, why: 'foreign' });
+    expect(parseCardSms('가나(1234)해외승인 김*수 1,980 엔  (JP)12/01 03:11 SAMPLE 누적1,234,500원', AT)).toEqual({ ok: false, why: 'foreign' });
+    expect(parseCardSms('가나(1234)해외승인 김*수 23,000원(일시불)12/01 03:11 SAMPLE 누적1,234,500원', AT)).toMatchObject({ ok: true, amount: 23000 }); // 원화로 결제한 해외 가맹점
+    expect(parseCardSms('[Web발신]\n(광고)[가나카드] 12월 무이자 할부 안내. 5만원 이상 승인 건 대상', AT)).toEqual({ ok: false, why: 'notcard' });
+    expect(parseCardSms('[Web발신]\n[가나카드] 김*수님, 12월 결제 예정 금액은 1,234,500원입니다. 이용 내역은 앱에서 확인해 주세요. 승인 내역 보기', AT)).toEqual({ ok: false, why: 'notcard' });
+    expect(parseCardSms('가나카드(1234)승인거절 김*수 12,300원 한도초과', AT)).toEqual({ ok: false, why: 'declined' }); expect(parseCardSms('가나카드(1234)승인 김*수 0원(일시불)12/01 14:22 본인확인', AT)).toEqual({ ok: false, why: 'zero' });
+    expect(parseCardSms('가나카드(1234)승인 김*수 금액 확인 불가', AT)).toEqual({ ok: false, why: 'unread' }); expect(parseCardSms('', AT)).toEqual({ ok: false, why: 'notcard' }); expect(parseCardSms('인증번호 [123456]를 입력해 주세요', AT)).toEqual({ ok: false, why: 'notcard' });
+  });
+
+  const senders = [{ num: '+8215550100', name: '가나카드', budget: true }, { num: '15550199', name: '다라카드', budget: false }];
+  const sms = (key: string, num: string, at: string, text: string): RawSms => ({ key, num, at: KST(at), text });
+  const m1 = sms('k1', '+8215550100', '2026-12-01T14:23:00', A), m2 = sms('k2', '+8215550199', '2026-12-01T09:06:00', B), since = KST('2026-12-01T00:00:00');
+  const money = (o: Partial<Rec>) => rec({ kind: 'money', ...o, props: { flow: '지출', cat: '식비', pay: '카드', ...o.props } });
+  it('지출로 만들기: 숨은 값, 분류 제안, 예산에 넣지 않는 번호', () => {
+    const p = smsPlan([m1, m2], [money({ title: '동네빵집', props: { amount: 3000, date: '2026-11-20', cat: '카페' }, updatedAt: 5 })], [], CATS, senders, { sinceMs: since });
+    expect(p.add.map(a => [a.title, a.props.amount, a.props.date, a.props.cat, a.props.pay, a.props.flow])).toEqual([['모퉁이커피(본점)', 4500, '2026-12-01', '카페', '카드', '지출'], ['동네빵집', 12300, '2026-12-01', '카페', '카드', '지출']]);
+    expect(p.add[1].props).toMatchObject({ sms: 'k1', smsOf: { n: '+8215550100', t: '동네빵집' } }); expect(p.add[1].props.nob).toBeUndefined(); expect(p.add[0].props).toMatchObject({ sms: 'k2', nob: true });
+    expect(p.add[1].body).toBe('카드 문자에서 가져옴(가나카드, 14:22, 일시불)'); expect(p.counts).toMatchObject({ read: 2, added: 2, known: 0, same: 0 }); expect(p.sum).toBe(16800); expect(p.last).toBe(m1.at);
+    expect(smsReport(p.counts)).toBe('지출 2건 추가'); expect(smsReport({})).toBe('새로 가져올 카드 문자가 없습니다');
+  });
+  it('같은 문자는 두 번 넣지 않는다(지운 지출의 문자도). 설정에 없는 번호와 기준일 전의 문자는 보지 않는다', () => {
+    const had = money({ id: 'e1', title: '동네빵집', props: { amount: 12300, date: '2026-12-01', sms: 'k1', smsOf: { n: '+8215550100', t: '동네빵집' } } });
+    expect(smsPlan([m1], [had], [], CATS, senders, { sinceMs: since }).add).toEqual([]); expect(smsPlan([m1], [], [{ ...had, deleted: true }], CATS, senders, { sinceMs: since }).counts).toMatchObject({ added: 0, known: 1 });
+    expect(smsPlan([sms('k9', '+8215559999', '2026-12-01T10:00:00', A)], [], [], CATS, senders, { sinceMs: since }).counts.read).toBe(0);
+    expect(smsPlan([sms('k8', '+8215550100', '2026-11-30T23:59:00', A)], [], [], CATS, senders, { sinceMs: since }).add).toEqual([]);
+    // 지난번까지 본 문자는 건수에 넣지 않는다(다시 읽어도 결과가 되풀이되지 않게)
+    const again = smsPlan([m1, m2], [], [], CATS, senders, { sinceMs: since, seen: m1.at }); expect(again.counts.read).toBe(0); expect(again.add.length).toBe(2);
+  });
+  it('이미 있는 지출: 날짜, 금액, 가맹점이 같으면 건너뛴다(문자의 이름은 뒤가 잘려 오므로 앞부분이 같아도)', () => {
+    const file = [money({ title: '동네빵집 강변점', props: { amount: 12300, date: '2026-12-01' } }), money({ title: '모퉁이커피 본점', props: { amount: 4500, date: '2026-11-30' } })];
+    const p = smsPlan([m1, m2], file, [], CATS, senders, { sinceMs: since }); expect(p.add.map(a => a.title)).toEqual(['모퉁이커피(본점)']); expect(p.counts).toMatchObject({ added: 1, same: 1 });
+    expect(sameShop('동네빵집', '동네빵집 강변점')).toBe(true); expect(sameShop('동', '동네빵집')).toBe(false); expect(sameShop('동네빵집', '옆동네빵집')).toBe(false);
+    // 같은 결제가 두 번이면 있는 수만큼만 건너뛴다
+    const twice = smsPlan([m1, sms('k1b', '+8215550100', '2026-12-01T14:30:00', A)], [file[0]], [], CATS, senders, { sinceMs: since }); expect(twice.add.length).toBe(1);
+    // 나중에 카드 내역 파일을 가져올 때도 문자로 들어온 지출을 알아본다(cardPlan)
+    const fromSms = money({ title: '동네빵집', props: { amount: 12300, date: '2026-12-01', sms: 'k1' } }), row = (title: string, amount: number) => ({ at: 2, date: '2026-12-01', title, amount, cancel: false });
+    const cp = cardPlan([row('동네빵집 강변점', 12300), row('동네빵집 강변점', 12300), row('동네서점', 12300)], [fromSms], CATS); expect([cp.dup.length, cp.add.map(a => a.row.title)]).toEqual([1, ['동네빵집 강변점', '동네서점']]);
+    expect(cardPlan([row('동네빵집', 12300)], [fromSms], CATS).dup.length).toBe(1); expect(cardPlan([row('동네빵집 강변점', 12300)], [money({ title: '동네빵집', props: { amount: 12300, date: '2026-12-01' } })], CATS).dup.length).toBe(0); // 문자로 들어온 지출이 아니면 예전처럼 이름이 같아야 한다
+  });
+  it('취소 문자: 그 문자로 만든 지출을 찾아 지우고, 못 찾으면 아무것도 만들지 않는다', () => {
+    const cancel = sms('k3', '1555-0100', '2026-12-01T15:11:00', '[Web발신]\n가나카드(1234)취소 김*수 12,300원(일시불)12/01 15:10 동네빵집 누적1,222,200원');
+    const had = money({ id: 'e1', title: '빵(이름 고침)', props: { amount: 12300, date: '2026-12-01', sms: 'k1', smsOf: { n: '+8215550100', t: '동네빵집' } } });
+    // 함께 읽은 승인과 취소는 둘 다 넣지 않는다
+    const both = smsPlan([m1, cancel], [], [], CATS, senders, { sinceMs: since }); expect(both.add).toEqual([]); expect(both.del).toEqual([]); expect(both.counts).toMatchObject({ pairs: 1, added: 0, canceled: 0 });
+    // 먼저 넣은 지출은 지운다(제목을 고쳤어도 문자에 적힌 가맹점으로 찾는다)
+    const later = smsPlan([cancel], [had], [], CATS, senders, { sinceMs: since }); expect(later.del).toEqual([{ id: 'e1', key: 'k3' }]); expect(later.add).toEqual([]); expect(later.counts.canceled).toBe(1); expect(smsReport(later.counts)).toBe('취소 1건 반영(지출 삭제)');
+    // 지운 뒤에는 그 취소 문자를 다시 처리하지 않는다. 다음에 같은 가게에서 같은 금액을 써도 지우지 않는다
+    const gone = { ...had, deleted: true, props: { ...had.props, smsX: 'k3' } }, next = money({ id: 'e2', title: '동네빵집', props: { amount: 12300, date: '2026-12-01', sms: 'k4', smsOf: { n: '+8215550100', t: '동네빵집' } } });
+    expect(smsPlan([cancel], [next], [gone], CATS, senders, { sinceMs: since }).del).toEqual([]);
+    // 다른 번호의 지출, 금액이 다른 지출, 문자로 만들지 않은 지출, 취소보다 뒤의 지출은 건드리지 않는다
+    const other = [money({ id: 'o1', title: '동네빵집', props: { amount: 12300, date: '2026-12-01', sms: 'k5', smsOf: { n: '15550199', t: '동네빵집' } } }), money({ id: 'o2', title: '동네빵집', props: { amount: 12000, date: '2026-12-01', sms: 'k6', smsOf: { n: '+8215550100', t: '동네빵집' } } }),
+      money({ id: 'o3', title: '동네빵집', props: { amount: 12300, date: '2026-12-01' } }), money({ id: 'o4', title: '동네빵집', props: { amount: 12300, date: '2026-12-02', sms: 'k7', smsOf: { n: '+8215550100', t: '동네빵집' } } })];
+    const miss = smsPlan([cancel], other, [], CATS, senders, { sinceMs: since }); expect(miss.del).toEqual([]); expect(miss.add).toEqual([]); expect(miss.counts.missed).toBe(1); expect(smsReport(miss.counts)).toBe('원래 지출을 찾지 못한 취소 1건');
+    // 같은 가게에서 같은 금액을 두 번 쓰고 하나만 취소하면 하나만 지운다
+    const two = smsPlan([sms('p1', '+8215550100', '2026-12-01T10:00:00', A), sms('p2', '+8215550100', '2026-12-01T10:05:00', A), cancel], [], [], CATS, senders, { sinceMs: since }); expect(two.add.map(a => a.key)).toEqual(['p1']);
+  });
+  it('해외 통화와 광고와 읽지 못한 문자는 건수로만 알린다. 샘플의 예시 문자도 같은 계산으로 돈다', () => {
+    const p = smsPlan(sampleSms('2026-12-01'), [], [], CATS, SAMPLE_SENDERS, { sinceMs: 0 });
+    expect(p.add.map(a => [a.title, a.props.amount, !!a.props.nob])).toEqual([['모퉁이커피', 4500, false], ['동네빵집', 12300, false], ['을지면옥', 27000, true], ['역앞택시', 6800, true], ['한강서점', 38000, false]]);
+    expect(p.counts).toMatchObject({ read: 9, added: 5, pairs: 1, foreign: 1, other: 1, failed: 0 }); expect(smsReport(p.counts)).toBe('지출 5건 추가, 승인과 취소가 함께 온 1건 제외, 해외 통화 결제 1건 건너뜀'); expect(p.add.at(-1)!.body).toContain('3개월');
+    expect(smsPlan([sms('u1', '+8215550100', '2026-12-01T10:00:00', '가나카드(1234)승인 김*수 금액 확인 불가')], [], [], CATS, senders, { sinceMs: since }).counts.failed).toBe(1);
+  });
+  it('예산에 넣지 않는 지출은 인사이트와 시뮬레이션의 합계에서 빠진다', () => {
+    const on = money({ props: { amount: 10000, date: '2026-12-01' } }), off = money({ props: { amount: 99000, date: '2026-12-01', nob: true } }); expect([inBudget(on), inBudget(off), inBudget(money({ props: { flow: '수입' } }))]).toEqual([true, false, false]);
+    expect(applyFilters([on, off], [NOB_OFF])).toEqual([on]); expect(filterLabel(NOB_OFF, kinds.get('money')!.props)).toBe('예산에 포함'); expect(filterLabel({ key: 'nob', op: 'on', value: '' }, kinds.get('money')!.props)).toBe('예산 제외');
+    const days = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'], list = days.map(d => money({ props: { amount: 10000, date: d } })), corp = days.map(d => money({ props: { amount: 500000, date: d, nob: true } }));
+    const pace = (recs: Rec[]) => buildInsights(recs, kinds, { today: '2026-12-10', budget: 1000000, holidays: H }).find(x => x.id === 'pace')!;
+    expect(pace([...list, ...corp]).evidence).toEqual(pace(list).evidence); expect(pace([...list, ...corp]).drills![0]!.filters).toContainEqual(NOB_OFF);
+    const sim = (recs: Rec[]) => budgetModel(recs, { today: '2026-12-10' })!.actual; expect(sim([...list, ...list, ...corp])).toEqual(sim([...list, ...list]));
+  });
+  it('설정: 기본은 꺼짐, 번호 목록의 검사, 가져올 범위', () => {
+    expect(smsOf(undefined)).toEqual({ on: false, senders: [], from: 'on', onDay: '' }); expect(prefsOf(null).connect.sms.on).toBe(false); expect(prefsOf({ connect: { photos: true } }).connect.sms.on).toBe(false);
+    const s = smsOf({ on: true, from: 'month', onDay: '2026-12-10', senders: [{ num: '1555-0100', name: '  가나   카드  ', budget: false }, { num: '15550100', name: '겹침' }, { num: "x'" }, { num: '+8215550199' }] });
+    expect(s).toEqual({ on: true, from: 'month', onDay: '2026-12-10', senders: [{ num: '15550100', name: '가나 카드', budget: false }, { num: '+8215550199', name: '', budget: true }] });
+    expect(smsOf({ on: 'yes', onDay: '12/10' })).toMatchObject({ on: false, onDay: '' }); expect(smsOf({ senders: Array.from({ length: 30 }, (_, i) => ({ num: '1555' + String(1000 + i) })) }).senders.length).toBe(10);
+    expect(smsSince(s, 1, '2026-12-20')).toBe('2026-12-01'); expect(smsSince(s, 25, '2026-12-20')).toBe('2026-11-25'); expect(smsSince({ ...s, from: 'on' }, 25, '2026-12-20')).toBe('2026-12-10'); expect(smsSince(smsOf({ on: true }), 1, '2026-12-20')).toBe('2026-12-20');
+  });
+  it('자동화: 켜 두었고 번호가 있을 때만, 클로드를 부르는 일보다 먼저 한다', () => {
+    const st = { hour: 9, dow: 1, quizToday: false, diaryToday: true, diaryAsked: true, reviewedLately: true, dinnerToday: true, cookReady: false };
+    expect(autoJobs(null, st)).toEqual(['quiz']); expect(autoJobs({ connect: { sms: { on: true } } }, st)).toEqual(['quiz']); expect(autoJobs({ connect: { sms: { on: true, senders: [{ num: '15550100', name: '', budget: true }] } } }, st)).toEqual(['sms', 'quiz']);
+    expect(autoJobs({ connect: { notes: { on: true }, sms: { senders: [{ num: '15550100', name: '', budget: true }] } } }, { ...st, hour: 0, quizToday: true })).toEqual(['notes']);
+  });
+  it('상태: 내용 없이 때와 건수만 담고, 때를 화면에 적는다', () => {
+    expect(pullStateOf({ id: 'sms', at: 10, ok: true, text: '지출 2건 추가', last: { at: 10, n: 2, text: 't' }, total: 7, sig: 'x', seen: 5 })).toEqual({ id: 'sms', at: 10, ok: true, text: '지출 2건 추가', last: { at: 10, n: 2, text: 't' }, total: 7, updatedAt: 10 });
+    expect(pullStateOf({ id: 'mail', at: 1 })).toBeNull(); expect(pullStateOf(null)).toBeNull(); expect(pullStateOf({ id: 'notes', at: 3 })).toMatchObject({ ok: false, last: null, total: 0 });
+    const now = KST('2026-12-01T18:00:00'); expect(pullWhen(KST('2026-12-01T14:20:00'), now)).toBe('오늘 14:20'); expect(pullWhen(KST('2026-11-30T09:05:00'), now)).toBe('11월 30일 09:05');
+  });
+});
+
+describe('끌어오기: 메모 앱의 지정 폴더', () => {
+  const NOW = Date.parse('2026-12-01T18:00:00+09:00'), note = (id: string, text: string, ago = 3600000): RawNote => ({ id: 'NOTE-' + id.padEnd(8, '0'), mod: NOW - ago, made: NOW - ago - 60000, text });
+  const plan = (notes: RawNote[], recs: Rec[] = [], gone: Rec[] = [], o: any = {}) => notePlan(notes, recs, gone, { now: NOW, ...o });
+  const made = (p: ReturnType<typeof plan>) => p.add.map(a => rec({ kind: a.draft.kind, title: a.draft.title, props: { ...a.draft.props, anote: a.note, aline: a.line } }));
+  // protobuf를 손으로 만든다: 바깥 2번 칸(문서) 안의 3번 칸(메모) 안의 2번 칸이 글자
+  const vint = (n: number) => { const o: number[] = []; while (n > 127) { o.push((n & 127) | 128); n = Math.floor(n / 128); } o.push(n); return o; };
+  const len = (no: number, body: number[]) => [no * 8 + 2, ...vint(body.length), ...body], proto = (text: string) => new Uint8Array([0x08, 0x00, ...len(2, [0x08, 0x00, 0x10, 0x00, ...len(3, [...len(2, [...new TextEncoder().encode(text)]), ...len(5, [0x08, 0x05])])])]);
+  const OBJ = String.fromCharCode(0xfffc), LS = String.fromCharCode(0x2028); // 첨부 자리 글자와 줄 나눔 글자
+  it('폴더 이름과 질의: 이름은 질의에 넣지 않고 번호만 넣는다. 잠긴 메모와 지운 메모는 뺀다', () => {
+    expect(cleanFolder('  결 ')).toBe('결'); expect(cleanFolder('')).toBeNull(); expect(cleanFolder('가\n나')).toBeNull(); expect(cleanFolder('가'.repeat(41))).toBeNull(); expect(cleanFolder(3)).toBeNull();
+    expect(noteCols([{ name: 'Z_PK' }])).toBeNull();
+    const base = ['Z_PK', 'ZTITLE2', 'ZFOLDER', 'ZNOTEDATA', 'ZFOLDERTYPE', 'ZMARKEDFORDELETION', 'ZISPASSWORDPROTECTED', 'ZIDENTIFIER'].map(name => ({ name }));
+    expect(noteCols([...base, { name: 'ZMODIFICATIONDATE1' }, { name: 'ZCREATIONDATE3' }, { name: 'ZCREATIONDATE1' }])).toEqual({ mod: 'ZMODIFICATIONDATE1', made: 'ZCREATIONDATE3' }); expect(noteCols([...base, { name: 'ZMODIFICATIONDATE1' }, { name: 'ZCREATIONDATE1' }])).toEqual({ mod: 'ZMODIFICATIONDATE1', made: 'ZCREATIONDATE1' }); expect(noteCols(base)).toBeNull();
+    const fs = rowsToFolders([{ pk: 3, t: '결', c: 2 }, { pk: 9, t: '메모', c: 40 }, { pk: 12, t: '결', c: 1 }, { pk: 'x', t: '나쁨' }, { pk: 5, t: '' }]);
+    expect(fs).toEqual([{ pk: 3, name: '결', count: 2 }, { pk: 9, name: '메모', count: 40 }, { pk: 12, name: '결', count: 1 }]); expect(folderPks(fs, '결')).toEqual([3, 12]); expect(folderPks(fs, "결' OR 1=1")).toEqual([]); expect(folderPks(fs, '')).toEqual([]);
+    const q = notesQuery([3, 12, 3], { mod: 'ZMODIFICATIONDATE1', made: 'ZCREATIONDATE3' });
+    expect(q).toContain('n.ZFOLDER IN (3, 12)'); expect(q).toContain('COALESCE(n.ZISPASSWORDPROTECTED, 0) = 0'); expect(q).toContain('COALESCE(n.ZMARKEDFORDELETION, 0) = 0'); expect(q).not.toContain('결'); expect(q).not.toMatch(/ZTITLE1|ZSNIPPET/); expect(q).toMatch(/^SELECT /);
+    expect(() => notesQuery([], { mod: 'ZMODIFICATIONDATE1', made: 'ZCREATIONDATE3' })).toThrow(); expect(() => notesQuery([3], { mod: 'ZMOD; DROP', made: 'ZCREATIONDATE3' })).toThrow(); expect(() => notesQuery([1.5, -2, NaN], { mod: 'ZMODIFICATIONDATE1', made: 'ZCREATIONDATE3' })).toThrow();
+    expect(FOLDERS_QUERY).toContain('COALESCE(f.ZFOLDERTYPE, 0) = 0'); expect(FOLDERS_QUERY).not.toMatch(/ZTITLE1|ZSNIPPET|ZDATA/); expect(COLS_QUERY).toContain('pragma_table_info'); // 폴더 목록은 이름과 메모 수만(최근 삭제된 항목 폴더는 뺀다)
+  });
+  it('본문에서 글자를 꺼낸다: 첨부 자리 글자를 떼고, 모양이 다르면 null', () => {
+    expect(noteText(proto('장보기\n두부 1모'))).toBe('장보기\n두부 1모'); expect(noteText(new Uint8Array([1, 2, 3]))).toBeNull(); expect(noteText(new Uint8Array([0x12, 0x02, 0x08, 0x00]))).toBeNull(); expect(noteText(proto(''))).toBe('');
+    const long = '가나다 '.repeat(200); expect(noteText(proto(long))).toBe(long); // 길이가 두 바이트를 넘는 값
+    expect(cleanNoteText(`\n\n사진 ${OBJ} 한 장  \r\n둘째 줄${LS}셋째 줄\n\n`)).toBe('사진  한 장\n둘째 줄\n셋째 줄');
+    const hex = (b: Uint8Array) => [...b].map(x => x.toString(16).padStart(2, '0')).join(''), un = (b: Uint8Array) => { if (b[0] !== 0x1f) throw new Error('압축이 아님'); return b.slice(1); }, z = (t: string) => hex(new Uint8Array([0x1f, ...proto(t)]));
+    const r = rowsToNotes([{ id: 'ABCDEF01-0000-4000-8000-00000000000A', m: 817803600, c: 817800000, z: z('한 줄 메모') }, { id: 'ABCDEF01-0000-4000-8000-00000000000B', m: 817803601, c: null, z: z(OBJ) }, { id: 'ABCDEF01-0000-4000-8000-00000000000C', m: 817803602, z: null },
+      { id: 'ABCDEF01-0000-4000-8000-00000000000D', m: 817803603, z: hex(new Uint8Array([0x00, 1])) }, { id: "x' --", m: 1, z: z('가') }], un);
+    expect(r.list).toEqual([{ id: 'ABCDEF01-0000-4000-8000-00000000000A', mod: Date.parse('2026-12-01T16:40:00+09:00'), made: Date.parse('2026-12-01T15:40:00+09:00'), text: '한 줄 메모' }]); expect([r.empty, r.skipped]).toEqual([1, 3]);
+    expect(cleanNoteList([...r.list, { id: 'x', mod: 1, text: '가' }, { id: 'ABCDEF01-0000-4000-8000-00000000000E', mod: 1, text: '  ' }])).toEqual(r.list);
+  });
+  it('한 줄 메모는 아이폰 단축어의 한 줄과 같은 해석으로 넣는다', () => {
+    const p = plan([note('a', '점심 국밥 9,000원'), note('b', '할 일: 세탁소에 코트 찾으러 가기, 긴급'), note('c', '보험 갱신'), note('d', '오늘 한강 산책, 바람이 차고 맑았다'), note('e', 'https://example.com/a/b')]);
+    expect(p.add.map(a => [a.draft.kind, a.draft.title])).toEqual([['money', '점심 국밥'], ['todo', '세탁소에 코트 찾으러 가기'], ['inbox', '보험 갱신'], ['diary', '오늘 한강 산책'], ['clip', 'example.com에서 가져온 글']]);
+    expect(p.add[0].draft.props).toMatchObject({ amount: 9000, date: '2026-12-01' }); expect(p.add[0]).toMatchObject({ note: 'NOTE-a0000000', line: lineKey('점심 국밥 9,000원') }); expect(p.counts).toMatchObject({ notes: 5, added: 5, known: 0, kinds: { money: 1, todo: 1, inbox: 1, diary: 1, clip: 1 } });
+    // 날짜는 메모를 마지막으로 고친 날이다(어제 적은 메모를 오늘 가져와도 어제의 지출)
+    expect(plan([note('y', '저녁 김치찌개 8,000원', 20 * 3600000)]).add[0].draft.props.date).toBe('2026-11-30');
+    // 수신함을 꺼 두었으면 예전의 빠른 입력처럼 일기로
+    expect(plan([note('c', '보험 갱신')], [], [], { inbox: false }).add[0].draft.kind).toBe('diary');
+  });
+  it('여러 줄 메모: 모든 줄의 종류가 분명하면 줄마다 한 건, 아니면 첫 줄을 제목으로 한 글 하나', () => {
+    const lines = plan([note('a', '점심 김밥 4,500원\n\n할 일: 세탁소 들르기\n메모: 발표 첫 장은 질문으로 시작')]);
+    expect(lines.add.map(a => [a.draft.kind, a.draft.title, a.line === '*'])).toEqual([['money', '점심 김밥', false], ['todo', '세탁소 들르기', false], ['note', '발표 첫 장은 질문으로 시작', false]]);
+    const doc = plan([note('b', '주말 나들이 생각\n수목원은 오전에 가야 한적하다\n도시락 3,000원쯤')]);
+    expect(doc.add.length).toBe(1); expect(doc.add[0]).toMatchObject({ line: '*', draft: { kind: 'inbox', title: '주말 나들이 생각', body: '수목원은 오전에 가야 한적하다\n도시락 3,000원쯤' } });
+    // 금액이 든 첫 줄이어도 글 하나로 넣을 때는 가계부로 보내지 않는다(아래 줄의 금액이 본문에 묻힌다)
+    expect(plan([note('c', '점심 9,000원\n커피 4,500원\n내일 엄마한테 전화')]).add.map(a => a.draft.kind)).toEqual(['inbox']);
+    // 첫 줄에 종류 앞말이 있으면 그 종류로, 일기처럼 보이면 일기로
+    expect(plan([note('d', '메모: 발표 구성\n첫 장은 질문\n둘째 장은 숫자')]).add[0].draft).toMatchObject({ kind: 'note', title: '발표 구성', body: '첫 장은 질문\n둘째 장은 숫자' });
+    const meet = plan([note('e', '회의: 연말 일정\n휴가는 24일부터\n발표는 민준')]).add[0].draft; expect(meet.kind).toBe('meeting'); expect(meet.title).toBe('연말 일정'); expect(meet.body).toMatch(/## 결정[\s\S]*휴가는 24일부터\n발표는 민준$/);
+    expect(plan([note('f', '오늘 한강을 걸었다\n바람이 찼다')]).add[0].draft).toMatchObject({ kind: 'diary', body: '오늘 한강을 걸었다\n바람이 찼다', props: { date: '2026-12-01' } });
+    expect(plan([note('g', '읽을 것\n가나다라')], [], [], { inbox: false }).add[0].draft).toMatchObject({ kind: 'note', title: '읽을 것', body: '가나다라', props: { stage: '임시' } });
+    // 아주 긴 한 줄은 한 줄 입력처럼 읽지 않고 글 하나로 수신함에 넣는다(제목은 앞의 마디, 본문은 전체)
+    const long = '할 일: ' + '아주 긴 글 '.repeat(60), lp = plan([note('h', long)]).add[0]; expect(lp.line).toBe('*'); expect(lp.draft.kind).toBe('inbox'); expect(lp.draft.title.length).toBeLessThanOrEqual(40); expect(lp.draft.body).toBe(long.trim());
+  });
+  it('같은 메모를 두 번 넣지 않는다. 지운 기록의 메모도 다시 넣지 않는다', () => {
+    const notes = [note('a', '점심 국밥 9,000원'), note('b', '주말 나들이 생각\n수목원은 오전에'), note('c', '할 일: 가\n할 일: 나')], first = plan(notes), recs = made(first);
+    expect(first.add.length).toBe(4); expect(plan(notes, recs).add).toEqual([]); expect(plan(notes, recs).counts).toMatchObject({ added: 0, known: 3 }); expect(plan(notes, [], recs.map(r => ({ ...r, deleted: true }))).add).toEqual([]);
+    expect([...noteMemory(recs).get('NOTE-c0000000')!.values()]).toEqual([1, 1]); expect(noteMemory([rec({ props: { amore: [['N1', 'k'], ['N1', 'k'], 'x'] } })]).get('N1')!.get('k')).toBe(2);
+  });
+  it('고쳐진 메모: 줄마다 넣은 메모는 새 줄만, 글 하나로 넣은 메모는 다시 가져오지 않는다', () => {
+    const a1 = [note('a', '할 일: 가\n커피 4,500원')], recs = made(plan(a1));
+    const more = plan([note('a', '할 일: 가\n커피 4,500원\n커피 4,500원\n할 일: 다')], recs); expect(more.add.map(a => a.draft.title)).toEqual(['커피', '다']); // 같은 줄이 하나 더 생기면 그 한 줄만
+    expect(plan([note('a', '할 일: 가(고침)\n커피 4,500원')], recs).add.map(a => a.draft.title)).toEqual(['가(고침)']); // 고친 줄은 새 줄로 본다
+    // 한 줄 메모에 줄을 붙여 여러 줄이 되어도 이미 넣은 줄은 다시 넣지 않는다
+    const one = made(plan([note('b', '할 일: 표 예매')])); expect(plan([note('b', '할 일: 표 예매\n할 일: 숙소 예약')], one).add.map(a => a.draft.title)).toEqual(['숙소 예약']);
+    // 글 하나로 넣은 메모는 고쳐도, 모든 줄이 분명해져도 다시 가져오지 않는다
+    const doc = made(plan([note('c', '주말 나들이 생각\n수목원은 오전에')])); expect(plan([note('c', '주말 나들이 생각\n수목원은 오전에\n도시락 준비')], doc).add).toEqual([]); expect(plan([note('c', '할 일: 가\n할 일: 나')], doc).add).toEqual([]);
+    // 줄마다 넣은 메모가 섞인 글이 되면 넣지 않는다
+    expect(plan([note('a', '할 일: 가\n커피 4,500원\n그냥 적은 말')], recs).add).toEqual([]);
+  });
+  it('자동으로 끌어올 때는 방금 고친 메모를 미룬다(쓰는 중인 메모를 반쯤 가져가지 않게)', () => {
+    const notes = [note('a', '할 일: 가', 60000), note('b', '할 일: 나', NOTE_QUIET_MS + 1000)], auto = plan(notes, [], [], { quiet: NOTE_QUIET_MS });
+    expect(auto.add.map(a => a.draft.title)).toEqual(['나']); expect(auto.counts.waiting).toBe(1); expect(plan(notes).add.length).toBe(2);
+    expect(noteReport(auto.counts, id => kinds.get(id)!.name)).toBe('메모 앱에서 1건을 가져왔습니다(할 일 1건). 방금 수정한 메모 1건은 다음에 가져옵니다'); expect(noteReport({ added: 0, waiting: 0 }, String)).toBe('새로 가져올 메모가 없습니다'); expect(noteReport({ added: 0, waiting: 2 }, String)).toBe('방금 수정한 메모 2건은 다음에 가져옵니다');
+  });
+  it('이미 있는 작품 기록을 고치는 한 줄은 그 기록을 고치게 넘긴다. 샘플의 예시 메모도 같은 계산으로 돈다', () => {
+    const film = rec({ id: 'm1', kind: 'movie', title: '오펜하이머', props: { status: '예정' } }), p = plan([note('a', '오펜하이머 봤다 별 넷 반')], [film]);
+    expect(p.add[0].draft.existing?.id).toBe('m1'); expect(p.add[0].draft.props).toMatchObject({ status: '완료', rating: 4.5 });
+    expect(plan([note('a', '오펜하이머 봤다 별 넷 반')], [rec({ ...film, props: { ...film.props, amore: [['NOTE-a0000000', lineKey('오펜하이머 봤다 별 넷 반')]] } })]).add).toEqual([]);
+    const s = notePlan(sampleNotes(NOW), [], [], { now: NOW }); expect(s.add.map(a => a.draft.kind)).toEqual(['inbox', 'money', 'todo', 'note', 'inbox']); expect(s.add[4].draft.title).toBe('주말 나들이 생각');
+  });
+  it('설정: 기본은 꺼짐이고 폴더 이름의 기본값은 결', () => {
+    expect(notesOf(undefined)).toEqual({ on: false, folder: '결' }); expect(notesOf({ on: true, folder: ' 밖에서 ' })).toEqual({ on: true, folder: '밖에서' }); expect(notesOf({ on: 1, folder: '가\n나' })).toEqual({ on: false, folder: '결' }); expect(prefsOf({ connect: { calendar: true } }).connect.notes).toEqual({ on: false, folder: '결' });
+  });
+});

@@ -2,6 +2,7 @@
 // 결 서버가 요청을 보내면 Claude Code를 화면 없이 불러 처리하고 결과 글을 돌려준다. 구독으로 로그인한 Claude Code를 그대로 쓴다.
 // 이 맥 안(127.0.0.1)에서만 듣고, 서버와 같은 비밀번호가 있어야 받는다. 클로드가 쓸 수 있는 것은 결 앱의 기록 도구와 웹 검색뿐이다.
 // 사진 앱 연동(/photos/day, /photos/file)은 클로드를 부르지 않고 다리가 사진 보관함을 읽기만 한다(아래 사진 앱 묶음).
+// 끌어오기(/sms/list, /sms/senders, /notes/folders, /notes/list)도 클로드를 부르지 않는다. 다리가 문자 보관함과 메모 보관함을 sqlite3 읽기 전용으로 읽어 결 서버에만 돌려준다(아래 끌어오기 묶음).
 // 예외는 둘이다. 레시피의 링크를 읽는 일(서버가 web 표시를 붙인 요청)에만 웹 페이지 읽기(WebFetch)를 더 허락한다.
 // 설정에서 달력이나 메일을 켠 일기 초안과 돌아보기(서버가 ext 표시를 붙인 요청)에만 이 맥의 Claude 계정에 연결된 구글 캘린더와 지메일의 읽기 도구를 허락한다.
 // 하루 일정표에 달력 일정을 가져오는 일(/agenda. 서버가 설정에서 달력을 켰을 때만 보낸다)에는 달력의 일정 목록 읽기 도구만 허락하고, 결 도구와 웹 검색도 주지 않는다.
@@ -11,7 +12,8 @@
 // 도구를 고르는 계산은 src/bridgetools.ts에 있고 logic.test.ts로 시험한다.
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +21,8 @@ import { cleanDir, cleanUuid, dayQuery, fileQuery, FULL_MAX, isJpeg, libRange, p
 import { copyBackup, ICLOUD_DIR, makeBackup } from './백업.mjs';
 import { agendaTools, createTools, READ_TOOLS, splitTools as pickTools, strays } from '../src/bridgetools.ts';
 import { cleanSend, gcalPrompt } from '../src/gcal.ts';
+import { cleanNum, rowsToSenders, rowsToSms, SENDER_MAX, senderQuery, SMS_MAX, smsQuery } from '../src/cardsms.ts';
+import { cleanFolder, COLS_QUERY, folderPks, FOLDERS_QUERY, noteCols, notesQuery, rowsToFolders, rowsToNotes } from '../src/notesdb.ts';
 
 const PORT = Number(process.env.JACHWI_BRIDGE_PORT) || 8790, SERVER = (process.env.JACHWI_URL || 'http://127.0.0.1:8787').replace(/\/$/, ''), TOKEN = process.env.JACHWI_TOKEN || 'dev';
 const MODEL = process.env.JACHWI_MODEL || 'sonnet', CHECK_MODEL = process.env.JACHWI_CHECK_MODEL || 'opus', LIMIT = 240000;
@@ -278,6 +282,65 @@ async function photoFile(job) {
   return { code: 404, text: '이 사진의 미리보기가 이 맥에 없습니다. 사진 앱에서 한 번 열어 보면 생깁니다.' };
 }
 
+/* ---------- 끌어오기: 이 맥의 문자 보관함과 메모 보관함을 읽기만 한다(2026-12-01, 사용자 요청) ----------
+   클로드를 부르지 않고 다리가 직접 sqlite3(읽기 전용, mode=ro)로 읽는다. 문자 앱과 메모 앱을 실행하거나 조작하지 않고, 보관함에 쓰지 않는다.
+   문자: 결 서버가 설정에서 읽어 넘긴 번호의 문자만 읽는다. 질의에 들어가는 값은 cardsms.ts가 검사한 번호와 계산한 정수뿐이다. 번호 찾기는 번호와 건수만 돌려준다.
+   메모: 결 서버가 설정에서 읽어 넘긴 이름의 폴더에 든 메모만 읽는다. 폴더 이름은 질의에 넣지 않고 폴더 목록에서 이름이 같은 폴더의 번호만 넣는다.
+   잠긴 메모, 지운 메모, 최근 삭제된 항목은 읽지 않는다. 다른 폴더는 이름과 메모 수만 돌려준다. 읽은 내용은 기록(로그)에 적지 않고 건수만 적는다 */
+const MSG_DB = resolve(process.env.JACHWI_MESSAGES_DB || join(homedir(), 'Library', 'Messages', 'chat.db'));
+const NOTES_DB = resolve(process.env.JACHWI_NOTES_DB || join(homedir(), 'Library', 'Group Containers', 'group.com.apple.notes', 'NoteStore.sqlite'));
+const roUri = f => 'file:' + encodeURI(f).replace(/\?/g, '%3F').replace(/#/g, '%23') + '?mode=ro';
+const denyText = what => `이 맥이 ${what} 보관함을 열지 못하게 막고 있습니다. 시스템 설정의 개인정보 보호 및 보안에서 전체 디스크 접근 권한을 열고, 결 맥 앱으로 켰으면 결을, 터미널에서 결 열기로 켰으면 터미널을 켜 주세요. 그런 뒤 결 앱을 끝내고 다시 켜 주세요.`;
+const MISSING = { 문자: '이 맥에서 문자 보관함을 찾지 못했습니다. 이 맥의 메시지 앱에 아이폰의 문자가 오는지 확인해 주세요(아이폰의 설정 > 앱 > 메시지 > 문자 메시지 전달).', 메모: '이 맥에서 메모 보관함을 찾지 못했습니다. 이 맥의 메모 앱에서 iCloud 메모를 쓰고 있는지 확인해 주세요.' };
+// 보관함을 열 수 있는지 먼저 본다. 전체 디스크 접근 권한이 없으면 여기서 EPERM이 난다
+function dbCheck(file, what) { try { closeSync(openSync(file, 'r')); return null; } catch (e) { const c = e && e.code; return c === 'EPERM' || c === 'EACCES' ? { ok: false, denied: true, text: denyText(what) } : c === 'ENOENT' ? { ok: false, missing: true, text: MISSING[what] } : { ok: false, text: `${what} 보관함을 읽지 못했습니다. ` + String(e?.message || e).slice(0, 120) }; } }
+function sqliteRo(file, sql, what, max = 8e6) {
+  return new Promise(res => {
+    const child = spawn('/usr/bin/sqlite3', ['-readonly', '-json', roUri(file), sql], { stdio: ['ignore', 'pipe', 'pipe'] }); let out = '', err = '', over = false;
+    const timer = setTimeout(() => child.kill('SIGTERM'), 20000);
+    child.stdout.on('data', d => { out += d; if (out.length > max) { over = true; child.kill('SIGTERM'); } }); child.stderr.on('data', d => { err += d; });
+    child.on('error', e => { clearTimeout(timer); res({ ok: false, text: '이 맥의 sqlite3를 실행하지 못했습니다. (' + e.message + ')' }); });
+    child.on('close', code => { clearTimeout(timer);
+      if (over) return res({ ok: false, text: `${what} 보관함에서 읽을 양이 너무 많아 멈췄습니다.` });
+      if (code !== 0) return res(/authoriz|not permitted|unable to open/i.test(err) ? { ok: false, denied: true, text: denyText(what) } : { ok: false, text: `${what} 보관함을 읽지 못했습니다. ` + err.trim().slice(0, 120) });
+      try { res({ ok: true, rows: out.trim() ? JSON.parse(out) : [] }); } catch { res({ ok: false, text: `${what} 보관함의 답을 읽지 못했습니다.` }); } });
+  });
+}
+// 문자: 넘겨받은 번호가 보낸 문자를 from(유닉스 밀리초)부터 오래된 순으로
+async function smsList(job) {
+  const nums = [...new Set((Array.isArray(job.nums) ? job.nums : []).map(cleanNum).filter(Boolean))].slice(0, SENDER_MAX), from = Number(job.from);
+  if (!nums.length) return { ok: false, text: '읽을 번호가 없습니다.' };
+  if (!Number.isFinite(from) || from < 0) return { ok: false, text: '시각이 맞지 않습니다.' };
+  const bad = dbCheck(MSG_DB, '문자'); if (bad) return bad;
+  const q = await sqliteRo(MSG_DB, smsQuery(nums, from), '문자'); if (!q.ok) return q;
+  const { list, blank } = rowsToSms(q.rows);
+  return { ok: true, list, blank, more: q.rows.length >= SMS_MAX };
+}
+// 카드사로 보이는 번호: 최근 1년 동안 '승인'과 '원'이 든 문자를 다섯 건 넘게 보낸 번호와 건수만
+async function smsSenders() {
+  const bad = dbCheck(MSG_DB, '문자'); if (bad) return bad;
+  const q = await sqliteRo(MSG_DB, senderQuery(Date.now() - 365 * 86400000), '문자'); if (!q.ok) return q;
+  return { ok: true, list: rowsToSenders(q.rows) };
+}
+async function notesOpen() {
+  const bad = dbCheck(NOTES_DB, '메모'); if (bad) return bad;
+  const c = await sqliteRo(NOTES_DB, COLS_QUERY, '메모'); if (!c.ok) return c;
+  const cols = noteCols(c.rows); if (!cols) return { ok: false, text: '이 맥의 메모 보관함은 모양이 달라 읽지 못했습니다.' };
+  const f = await sqliteRo(NOTES_DB, FOLDERS_QUERY, '메모'); if (!f.ok) return f;
+  return { ok: true, cols, folders: rowsToFolders(f.rows) };
+}
+// 폴더 이름과 메모 수(설정 화면의 확인). 메모의 제목과 본문은 읽지 않는다
+async function noteFolders() { const o = await notesOpen(); return o.ok ? { ok: true, folders: o.folders.map(f => ({ name: f.name, count: f.count })) } : o; }
+// 넘겨받은 이름의 폴더에 든 메모만. 본문의 압축은 여기서 풀고(zlib) 글자는 notesdb.ts가 꺼낸다
+async function noteList(job) {
+  const name = cleanFolder(job.folder); if (!name) return { ok: false, text: '폴더 이름이 맞지 않습니다.' };
+  const o = await notesOpen(); if (!o.ok) return o;
+  const pks = folderPks(o.folders, name); if (!pks.length) return { ok: true, none: true, list: [], skipped: 0, empty: 0 };
+  const q = await sqliteRo(NOTES_DB, notesQuery(pks, o.cols), '메모', 3e7); if (!q.ok) return q;
+  const r = rowsToNotes(q.rows, b => gunzipSync(b, { maxOutputLength: 4 * 1024 * 1024 }));
+  return { ok: true, list: r.list, skipped: r.skipped, empty: r.empty };
+}
+
 // 한 번에 하나씩 처리한다
 let chain = Promise.resolve();
 const queue = f => { const p = chain.then(f); chain = p.catch(() => {}); return p; };
@@ -290,7 +353,7 @@ http.createServer((req, res) => {
   // 다리를 부르는 것은 결 서버뿐이다. 브라우저의 화면이 보낸 요청(출처가 붙는다)과 다른 이름의 주소로 온 요청은 비밀번호를 보기 전에 거른다
   if (req.headers.origin || req.headers['sec-fetch-site'] || !['127.0.0.1', 'localhost', '[::1]'].includes(String(req.headers.host || '').toLowerCase().replace(/:\d+$/, ''))) return send(403, { error: '결 서버가 보낸 요청만 받습니다' });
   if ((req.headers.authorization || '') !== 'Bearer ' + TOKEN) return send(401, { error: '비밀번호가 맞지 않습니다' });
-  if (req.method !== 'POST' || !['/run', '/quiz', '/dinner', '/json', '/agenda', '/calendar/create', '/photos/day', '/photos/file'].includes(req.url)) return send(404, { error: '없는 주소입니다' });
+  if (req.method !== 'POST' || !['/run', '/quiz', '/dinner', '/json', '/agenda', '/calendar/create', '/photos/day', '/photos/file', '/sms/list', '/sms/senders', '/notes/folders', '/notes/list'].includes(req.url)) return send(404, { error: '없는 주소입니다' });
   let body = '';
   req.on('data', d => { body += d; if (body.length > 300000) req.destroy(); });
   req.on('end', async () => {
@@ -298,6 +361,11 @@ http.createServer((req, res) => {
     // 사진 앱: 클로드를 부르지 않으므로 줄을 세우지 않는다. 사진의 내용은 기록에 남기지 않고 장수만 적는다
     if (req.url === '/photos/day') { const out = await photoDay(job); console.log(`${stamp()} 사진 목록: ${out.ok ? out.list.length + '장' : out.text.slice(0, 40)}`); return send(200, out); }
     if (req.url === '/photos/file') { const out = await photoFile(job); if (out.code !== 200) return send(out.code, { error: out.text, ...(out.denied ? { denied: true } : {}) }); res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': out.buf.length, 'Cache-Control': 'no-store' }); return res.end(out.buf); }
+    // 끌어오기: 클로드를 부르지 않으므로 줄을 세우지 않는다. 문자와 메모의 내용은 기록(로그)에 남기지 않고 건수만 적는다
+    if (req.url === '/sms/list') { const out = await smsList(job); console.log(`${stamp()} 카드 문자: ${out.ok ? out.list.length + '건 읽음' : out.text.slice(0, 40)}`); return send(200, out); }
+    if (req.url === '/sms/senders') { const out = await smsSenders(); console.log(`${stamp()} 카드사로 보이는 번호: ${out.ok ? out.list.length + '개' : out.text.slice(0, 40)}`); return send(200, out); }
+    if (req.url === '/notes/folders') { const out = await noteFolders(); console.log(`${stamp()} 메모 앱 폴더: ${out.ok ? out.folders.length + '개' : out.text.slice(0, 40)}`); return send(200, out); }
+    if (req.url === '/notes/list') { const out = await noteList(job); console.log(`${stamp()} 메모 앱: ${out.ok ? (out.none ? '폴더 없음' : out.list.length + '건 읽음') : out.text.slice(0, 40)}`); return send(200, out); }
     if (req.url === '/quiz') { console.log(`${stamp()} 오늘의 문제를 만듭니다`); const out = await queue(() => makeQuiz(Array.isArray(job.recent) ? job.recent.map(String) : [], typeof job.level === 'string' ? job.level : undefined, Array.isArray(job.types) && job.types.length ? job.types.map(String) : undefined)); console.log(`${stamp()} ${out.ok ? '문제: ' + out.quiz.제목 + ' (' + out.quiz.검산.slice(0, 30) + ')' : '실패: ' + out.text}`); return send(200, out); }
     if (req.url === '/json') { console.log(`${stamp()} 글을 읽고 해석합니다`); const out = await queue(() => askJson(String(job.prompt || '').slice(0, 120000))); console.log(`${stamp()} ${out.ok ? '해석 끝' : '실패: ' + out.text}`); return send(200, out); }
     if (req.url === '/agenda') { console.log(`${stamp()} 달력에서 오늘 일정을 가져옵니다`); const out = await queue(() => runAgenda(String(job.prompt || '').slice(0, 4000))); console.log(`${stamp()} ${out.ok ? '일정 ' + (Array.isArray(out.json?.일정) ? out.json.일정.length : 0) + '건' : '실패: ' + out.text} (읽기 도구 ${(out.used || []).length}개 허락)`); return send(200, out); }
@@ -312,7 +380,7 @@ http.createServer((req, res) => {
 }).listen(PORT, '127.0.0.1', () => { console.log(`클로드 다리를 켰습니다(127.0.0.1:${PORT}, 결 서버 ${SERVER}).`); drain(); if (process.env.JACHWI_DAILY !== '0') { setTimeout(tick, 20000); setInterval(tick, 10 * 60 * 1000); } });
 
 /* ---------- 자동화: 정해진 때에 알아서 하는 일 ----------
-   서버가 지금 할 일과 보낼 주소, 내용을 알려 주고(하루 한 문제, 달력 일정 가져오기, 핵심 3가지 제안, 오늘 저녁, 일기 초안, 주간 돌아보기, 말로 만든 규칙과 회의 정리) 다리는 그대로 실행만 한다.
+   서버가 지금 할 일과 보낼 주소, 내용을 알려 주고(카드 문자와 메모 앱 끌어오기, 하루 한 문제, 달력 일정 가져오기, 핵심 3가지 제안, 오늘 저녁, 일기 초안, 주간 돌아보기, 말로 만든 규칙과 회의 정리) 다리는 그대로 실행만 한다.
    규칙이 같은 기록에 두 번 돌지 않게 하는 일과 하루 한도는 서버가 판단한다. 규칙의 실행도 다른 요청과 같은 도구 범위(결 도구와 웹 검색) 안에서 돈다.
    켜고 끄기, 실행 시각, 지시문에 들어가는 값은 모두 앱의 설정에 있다. */
 const H = { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' };
