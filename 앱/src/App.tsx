@@ -5,6 +5,7 @@ import { syncedOnce, useSync } from './sync';
 import { EXPLORE, EXPLORE_FOLD, EXPLORE_NAME, exploreHidden, prefsOf } from './prefs';
 import { shouldAsk, tabsFor } from './start';
 import { closeWelcome, Welcome } from './Welcome';
+import { Crash } from './Crash';
 import { closeDrill, go, Ico, KIND_ICON, Mark, SAMPLE, Seg, setSpace, setUI, UI, useRoute, useUI } from './ui';
 import { KindPage } from './KindPage';
 import { Sheet } from './Sheet';
@@ -99,16 +100,16 @@ export function App() {
         <div className="nav nav-b">{ui.menuEdit ? null : <HiddenNewLine />}{ui.menuEdit ? <button className="med-done" onClick={() => setMenuEdit(false)}><Ico k="check" />완료</button> : <button className="med-on" onClick={() => setMenuEdit(true)}><Ico k="tune" />메뉴 편집</button>}<button onClick={() => setUI({ kindForm: true }, true)}><Ico k="plus" />새 종류</button>{nb('settings', 'gear', '설정')}<button className="gd-on" onClick={() => setUI({ guide: true })}><Ico k="book" />설명서</button></div>
         <div className="side-foot"><span className="lat" data-l={sync === 'ok' || sync === 'syncing' ? 'good' : sync === 'off' ? 'warn' : 'bad'}><i />{SAMPLE ? '샘플, 이 브라우저에만 저장됨' : SYNC_LABEL[sync]}</span><span className="lat" ref={lat}><i /><span>조작하면 반응 시간이 표시됩니다</span></span></div>
       </aside>
-      <main className="main" id="main" ref={main}>{page}</main>
+      <main className="main" id="main" ref={main}><Crash key={route}>{page}</Crash></main>
       <div className="tab">
         <div className="bar glass">{([['today', 'today', '오늘'], ...tabs, ['menu', 'menu', '더보기']]).map(([r, i, n]) => <button key={r} onClick={() => go(r)} {...(route === r ? { 'aria-current': 'page' as const } : {})}><Ico k={i} /><span>{n}</span></button>)}</div>
         <button className="add" onClick={() => setUI({ cap: true })} aria-label="빠른 입력"><Ico k="plus" /></button>
       </div>
     </div>
-    {ui.open ? <Sheet /> : null}
-    {ui.cap ? <Capture /> : null}
+    {ui.open ? <Crash key={'s' + ui.open} what="기록 창" float onClose={() => setUI({ open: null }, true)}><Sheet /></Crash> : null}
+    {ui.cap ? <Crash what="빠른 입력 창" float onClose={() => setUI({ cap: false })}><Capture /></Crash> : null}
     {ui.kindForm ? <KindForm /> : null}
-    {ui.ingest ? <IngestSheet /> : null}
+    {ui.ingest ? <Crash what="자료 넣기 창" float onClose={() => setUI({ ingest: false })}><IngestSheet /></Crash> : null}
     {ui.guide ? <Guide /> : null}
     {ui.welcome ? <Welcome /> : null}
     <Drill />

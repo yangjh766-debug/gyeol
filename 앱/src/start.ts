@@ -9,7 +9,7 @@ export const BUNDLES: Bundle[] = [
   { id: 'todo', name: '할 일', note: '중요도와 긴급도, 핵심 3가지와 하루 일정표', icon: 'todo', hue: 240, kinds: ['todo'] },
   { id: 'money', name: '가계부', note: '지출과 수입, 한 달 예산', icon: 'coin', hue: 82, kinds: ['money'] },
   { id: 'note', name: '메모', note: '제텔카스텐 방식으로 메모를 연결합니다', icon: 'note', hue: 22, kinds: ['note', 'clip'] },
-  // 일정과 약속(2026-12-01): 권하는 묶음에는 넣지 않았다. 이미 고른 사람에게는 prefs.ts의 MENU_FOLLOW가 생활 쪽 종류를 따라 보인다
+  // 일정과 약속(2026-12-01): 권하는 묶음에는 넣지 않았다. 이미 고른 사람에게는 prefs.ts의 MENU_FOLLOW가 할 일을 따라 보인다(일정은 매일 묶음)
   { id: 'event', name: '일정과 약속', note: '약속, 미팅, 예약을 날짜와 시간에 맞춰 기록', icon: 'cal', hue: 262, kinds: ['event'] },
   { id: 'chore', name: '집안일', note: '주기적으로 해야 하는 일을 챙깁니다', icon: 'home', hue: 172, kinds: ['chore'] },
   { id: 'cook', name: '요리', note: '재료, 레시피, 저녁 메뉴, 장보기', icon: 'pot', hue: 22, kinds: ['food', 'recipe', 'dinner', 'shop'] },

@@ -478,7 +478,7 @@ const page = () => `<!doctype html><html><head><meta charset="utf-8"><meta name=
         const m1 = await moreOrder(); if (m1.indexOf('생활') > m1.indexOf('작품')) bad('더보기의 묶음 차례가 옆 막대를 따르지 않습니다 ' + m1);
         await click('.nav-b button', '메뉴 편집'); if (!(await has('.side .med-r'))) bad('메뉴 편집을 눌러도 위아래 버튼이 나오지 않습니다');
         await p.focus('.side [aria-label="생활 묶음 아래로 이동"]'); await p.keyboard.press('Enter'); await W(400); await shot('메뉴_편집');
-        await p.focus('.side [aria-label="운동 위로 이동"]'); await p.keyboard.press('Enter'); await W(300); const kr = await p.evaluate(() => [...document.querySelectorAll('.side .ng[data-g="생활"] .med-r')].map(e => e.dataset.kid).join()); if (!/^event,money,workout,chore/.test(kr)) bad('키보드로 종류 순서가 바뀌지 않습니다 ' + kr); // 생활 묶음: 일정, 가계부, 집안일, 운동, 여행(2026-12-01)
+        await p.focus('.side [aria-label="운동 위로 이동"]'); await p.keyboard.press('Enter'); await W(300); const kr = await p.evaluate(() => [...document.querySelectorAll('.side .ng[data-g="생활"] .med-r')].map(e => e.dataset.kid).join()); if (!/^money,workout,chore/.test(kr)) bad('키보드로 종류 순서가 바뀌지 않습니다 ' + kr); // 생활 묶음: 가계부, 집안일, 운동, 여행(2026-12-01, 일정은 매일 묶음으로 옮겼다)
         await p.focus('.side [aria-label="운동 아래로 이동"]'); await p.keyboard.press('Enter'); await click('.nav-b button', '완료');
       } else if (narrow) {
         await click('.head .btn', '메뉴 편집'); await click('.med-gh [aria-label="생활 묶음 위로 이동"]', null); await W(400);
@@ -890,6 +890,59 @@ const page = () => `<!doctype html><html><head><meta charset="utf-8"><meta name=
         await p.keyboard.press('Escape'); await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press(narrow ? 'Control+z' : 'Meta+z'); await W(500);
         await nav('k/artifact'); await view('리스트'); await W(300); const back = await p.evaluate(() => [...document.querySelectorAll('.ncard')].find(e => e.querySelector('b')?.textContent === '독서 모임 자료')?.querySelector('.rtn')?.textContent);
         if (back !== '표 8줄') tbad('실행 취소 한 번으로 부모와 줄이 돌아오지 않았습니다 ' + back);
+      }
+      // 18-2. 기록 안의 표의 보기(2026-12-01): 표 머리의 보기 전환(표, 칸반, 캘린더, 리스트), 같은 칸 구성을 쓰는 기록이 함께 쓰는 보기 설정, 칸반에서 카드 옮기기와 실행 취소,
+      // 칸반의 칸마다 새 줄, 캘린더, 말로 만들기(규칙 해석과 한 줄 보기, 적용, 실행 취소), 크게 보기가 보기를 가져가는지, 390 폭 넘침. 지어낸 샘플(글쓰기 모임 기록, 독서 모임 자료의 회차별 자료)만 쓴다
+      {
+        const vbad = m => bad('표의 보기: ' + m), toastT = () => p.evaluate(() => document.querySelector('.toast')?.textContent || ''), undoT = async () => { await p.evaluate(() => [...document.querySelectorAll('.toast button')].find(e => e.textContent.includes('실행 취소'))?.click()); await W(450); };
+        const openArt = async t => { await nav('k/artifact'); await view('리스트'); await W(300); if (!(await p.evaluate(t => { const c = [...document.querySelectorAll('.ncard')].find(e => e.querySelector('b')?.textContent === t); c?.click(); return !!c; }, t))) vbad(t + ' 카드가 없습니다'); await W(600); };
+        const B = '#rt-tbsample1', seg = async v => { await p.evaluate(([B, v]) => { const b = [...document.querySelectorAll(B + ' .rtv .seg button')].find(e => e.textContent.trim() === v); b?.scrollIntoView({ block: 'center' }); b?.click(); }, [B, v]); await W(450); };
+        const vNow = () => p.evaluate(B => document.querySelector(B)?.getAttribute('data-view'), B), sheetW = () => p.evaluate(() => { const s = document.querySelector('.sheet'); return s ? s.scrollWidth - s.clientWidth : 0; });
+        const cols = () => p.evaluate(B => Object.fromEntries([...document.querySelectorAll(B + ' .kcol')].map(c => [c.querySelector('h3').firstChild?.nextSibling?.textContent || c.querySelector('h3').textContent, [...c.querySelectorAll('.kcard b')].map(e => e.textContent)])), B);
+        await openArt('글쓰기 모임 기록');
+        const opts = await p.evaluate(B => [...document.querySelectorAll(B + ' .rtv .seg button')].map(e => e.textContent), B);
+        if (opts.join() !== '표,칸반,캘린더,리스트') vbad('표 머리의 보기 전환이 다릅니다 ' + opts.join());
+        await seg('칸반'); const t1 = await toastT();
+        if ((await vNow()) !== 'board' || !/보기를 칸반으로 바꿨습니다. 같은 칸 구성을 쓰는 기록 2건에도 적용됩니다/.test(t1)) vbad('칸반으로 바뀌지 않았거나 함께 쓰는 기록 안내가 없습니다 ' + t1);
+        const c0 = await cols(); if (!c0['레터'] || !c0['기타'] || Object.values(c0).flat().length !== 3) vbad('칸반의 칸(형식)이 다릅니다 ' + JSON.stringify(c0));
+        await shot('표보기_칸반');
+        if ((await sheetW()) > 0) vbad('칸반 보기에서 기록 창이 옆으로 넘칩니다 ' + await sheetW());
+        // 카드를 다음 칸으로 옮기고 실행 취소 한 번
+        const mv = Object.entries(c0).find(([, v]) => v.length)?.[1][0];
+        await p.evaluate(([B, t]) => [...document.querySelectorAll(B + ' .kcard')].find(e => e.querySelector('b')?.textContent === t)?.querySelector('.nx')?.click(), [B, mv]); await W(500);
+        const moved = await cols(), t2 = await toastT(); if (JSON.stringify(moved) === JSON.stringify(c0) || !/실행 취소/.test(t2)) vbad('카드를 옮기지 못했거나 실행 취소가 없습니다 ' + t2);
+        await undoT(); if (JSON.stringify(await cols()) !== JSON.stringify(c0)) vbad('실행 취소 한 번으로 카드가 돌아오지 않았습니다 ' + JSON.stringify(await cols()));
+        // 칸마다 새 줄: 기타 칸에서 제목 한 줄로 추가하면 형식이 기타인 줄이 생긴다
+        await p.evaluate(B => [...document.querySelectorAll(B + ' .kcol')].find(c => c.querySelector('h3').textContent.startsWith('기타'))?.querySelector('.radd.qa')?.click(), B); await W(250);
+        await p.keyboard.type('시험 칸반 줄'); await p.keyboard.press('Enter'); await W(400); await p.keyboard.press('Escape'); await W(200);
+        const c1 = await cols(); if (!(c1['기타'] || []).includes('시험 칸반 줄') || (await p.evaluate(B => document.querySelector(B + ' .rtb-n')?.textContent, B)) !== '4줄') vbad('칸반의 칸에서 새 줄을 추가하지 못했습니다 ' + JSON.stringify(c1));
+        // 다음 시험(즐겨찾기의 줄 수)을 위해 실행 취소로 지운다
+        await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press(narrow ? 'Control+z' : 'Meta+z'); await W(400);
+        if ((await p.evaluate(B => document.querySelector(B + ' .rtb-n')?.textContent, B)) !== '3줄') vbad('칸반에서 만든 줄을 실행 취소로 지우지 못했습니다');
+        // 캘린더: 낮은 월 격자
+        await seg('캘린더'); if ((await vNow()) !== 'calendar' || !(await has(B + ' .cal.inl'))) vbad('캘린더로 바뀌지 않습니다');
+        await shot('표보기_캘린더');
+        // 말로 만들기: 규칙이 해석한 한 줄을 보여 주고 적용한다. 실행 취소 한 번으로 돌아온다
+        await p.evaluate(B => document.querySelector(B + ' .rtw')?.click(), B); await W(300); await p.keyboard.type('형식별 칸반으로 보여 줘'); await W(300);
+        const wl = await p.evaluate(B => document.querySelector(B + ' .rtwd .wline')?.textContent, B); if (wl !== '칸반(형식별)') vbad('말로 만들기의 해석이 다릅니다 ' + wl);
+        await shot('표보기_말로만들기'); await p.keyboard.press('Enter'); await W(500);
+        if ((await vNow()) !== 'board') vbad('말로 만들기를 적용해도 칸반이 아닙니다');
+        await p.evaluate(B => document.querySelector(B + ' .rtw')?.click(), B); await W(300); await p.keyboard.type('리스트로'); await W(200); await p.keyboard.press('Enter'); await W(500);
+        if ((await vNow()) !== 'list' || !(await has(B + ' .ngrid.inl'))) vbad('말로 리스트로 바꾸지 못했습니다');
+        await undoT(); if ((await vNow()) !== 'board') vbad('말로 바꾼 보기를 실행 취소 한 번으로 되돌리지 못했습니다 ' + await vNow());
+        // 같은 칸 구성을 쓰는 다른 기록(독서 모임 자료)의 표도 칸반으로 보인다
+        await openArt('독서 모임 자료'); if ((await vNow()) !== 'board') vbad('같은 칸 구성을 쓰는 기록의 표에 보기가 함께 적용되지 않습니다');
+        // 크게 보기는 칸반을 가져간다
+        await p.evaluate(B => { const b = document.querySelector(B + ' .kmore'); b?.scrollIntoView({ block: 'center' }); b?.click(); }, B); await W(300);
+        const menu = await p.evaluate(() => [...document.querySelectorAll('.pop .cm > *')].map(e => e.classList.contains('cm-h') ? '[' + e.textContent + ']' : e.textContent + (e.getAttribute('aria-checked') === 'true' ? '*' : '')).join(','));
+        if (!menu.includes('[기록 2건이 함께 쓰는 보기],표,칸반*,캘린더,리스트,말로 만들기,[표]')) vbad('더보기 메뉴의 보기 묶음이 다릅니다 ' + menu);
+        await click('.pop .cm-i', '크게 보기'); await W(700);
+        const bg = await p.evaluate(() => ({ v: document.querySelector('.head .seg button[aria-pressed="true"]')?.textContent, n: document.querySelectorAll('.kcol').length }));
+        if (bg.v !== '칸반' || bg.n < 2) vbad('크게 보기가 칸반을 가져가지 않습니다 ' + JSON.stringify(bg));
+        // 다음 시험을 위해 표로 돌려 둔다(크게 보기에서 바꾸면 기록 창의 표도 표로 돌아온다)
+        await p.evaluate(() => [...document.querySelectorAll('.head .seg button')].find(e => e.textContent.trim() === '표')?.click()); await W(400);
+        await openArt('독서 모임 자료'); if ((await vNow()) !== 'table') vbad('크게 보기에서 바꾼 보기가 기록 창에 따라오지 않습니다 ' + await vNow());
+        await p.keyboard.press('Escape');
       }
       // 19. 즐겨찾기와 표 모아 보기: 샘플의 즐겨찾기(독서 모임 자료의 회차별 자료)와 눌러서 크게 보기, 표 머리의 별과 더보기 메뉴, 기록 창의 별, 메뉴 편집에서 차례와 제거, 표 모아 보기와 찾기, 많을 때 처음 6개, 넘침
       // 옆 막대가 있는 폭은 옆 막대의 즐겨찾기 묶음(.fvg), 없는 폭(아이폰, 아이패드 세로)은 더보기 맨 위(.fvm)를 본다. 기록은 제목과 종류(설명 줄의 종류 이름, 기록 창의 종류)를 함께 본다

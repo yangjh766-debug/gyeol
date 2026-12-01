@@ -11,6 +11,7 @@ import { Ck, Cover, Empty, Ico, isComposing, NamedCtx, openDrill, openRec, Pic, 
 import { DateField, RelField, Select } from './inputs';
 import { Aux, CALC_LABEL, CalcFn, calcOf, calcsFor, calcText, calcValue, Col, ColState, getter, hideCol, moveCol } from './columns';
 import { tableNote } from './rectable';
+import { BOARD_CAP } from './tview';
 import { FxVal, fxText } from './formula';
 import { origName, withTemplate } from './schema';
 import { ColMenu } from './ColMenu';
@@ -27,12 +28,13 @@ import { repText } from './repeat';
 const lastOpt = (p?: Prop) => p?.options?.[p.options.length - 1];
 // 속성 하나를 고친다. 상태를 완료로 바꾸면 날짜가 비어 있을 때 오늘로 채운다.
 // 지식 표에서 고친 값은 기록의 원래 속성으로 적는다(책의 읽기 상태는 상태, 자료실의 유형은 형식. knowledge.ts의 knowWrite)
-export function setProp(rec: Rec, key0: string, v0: any) {
+// undo: 실행 취소 한 번으로 되돌릴 수 있게 한다(칸반에서 카드를 옮길 때)
+export function setProp(rec: Rec, key0: string, v0: any, undo = false) {
   const [key, v] = knowWrite(rec.kind, key0, v0), kind = S.kinds.get(rec.kind), props: Record<string, any> = { [key]: v };
   if (key === 'status' && v === lastOpt(kind?.props.find(p => p.key === 'status')) && !rec.props.date && kind?.props.some(p => p.key === 'date' && p.type === 'date') && origName(kind, 'date') === '날짜') props.date = today();
   if (rec.kind === 'food' && key === 'date' && v) props.est = false; // 유통기한을 직접 고치면 추정 표시를 지운다
   Object.assign(props, statusExtras(rec, key, v, today())); // 업무를 회신 대기로 바꾸면 요청한 날을 오늘로 적는다
-  patchRec(rec.id, { props });
+  patchRec(rec.id, { props }, undo ? { undo: true } : {});
 }
 const shortDate = (v: any) => v ? String(v).slice(2).replaceAll('-', '.') : '';
 // 상태처럼 순서가 있는 선택 속성의 단계: 처음, 중간, 마지막
@@ -201,33 +203,51 @@ export function Table({ recs, cols, every, kind, groupBy, sort, onSort, onAddPro
 }
 
 /* ---------- 표지 벽 ---------- */
-export function Wall({ recs, groupBy }: { recs: Rec[]; groupBy?: Prop }) {
+// limit와 onMore: 기록 안의 표에서는 처음 몇 장만 그리고 더 보기로 늘린다
+export function Wall({ recs, groupBy, limit, onMore, unit = '건' }: { recs: Rec[]; groupBy?: Prop; limit?: number; onMore?: () => void; unit?: string }) {
   if (!recs.length) return <Empty title="기록이 없습니다" />;
-  return <NamedCtx.Provider value={recs.length <= 60}>{groupRecs(recs, groupBy, S.kinds).map(([g, it]) => <div key={g ?? '_'}>{g != null ? <div className="gh">{g}<span>{it.length}</span></div> : null}
-    <div className="wall">{it.map(r => { const k = S.kinds.get(r.kind), sp = k?.props.find(p => p.key === 'status'), st = r.props.status;
+  const shown = limit ? recs.slice(0, limit) : recs;
+  return <NamedCtx.Provider value={shown.length <= 60}>{groupRecs(shown, groupBy, S.kinds).map(([g, it]) => <div key={g ?? '_'}>{g != null ? <div className="gh">{g}<span>{it.length}</span></div> : null}
+    <div className={'wall' + (limit ? ' inl' : '')}>{it.map(r => { const k = S.kinds.get(r.kind), sp = k?.props.find(p => p.key === 'status'), st = r.props.status;
       return <button key={r.id} className={'wcard' + (UI.freshId === r.id ? ' isnew' : '')} data-id={r.id} onClick={() => openRec(r.id)}><Cover rec={r} kind={k} /><span className="t">{r.title || '제목 없음'}</span>
-        <span className="m">{sp && st && st !== lastOpt(sp) ? <span className="st" data-s={stepTone(sp, st)}>{st}</span> : <Stars r={r.props.rating} />}</span></button>; })}</div></div>)}</NamedCtx.Provider>;
+        <span className="m">{sp && st && st !== lastOpt(sp) ? <span className="st" data-s={stepTone(sp, st)}>{st}</span> : <Stars r={r.props.rating} />}</span></button>; })}</div></div>)}
+    {onMore && recs.length > shown.length ? <button type="button" className="radd" onClick={onMore}><Ico k="down" />나머지 {(recs.length - shown.length).toLocaleString('ko-KR')}{unit} 보기</button> : null}</NamedCtx.Provider>;
 }
 
 /* ---------- 칸반과 사분면 ---------- */
 let dragId: string | null = null;
 const dragProps = (id: string) => ({ draggable: true, onDragStart: (e: React.DragEvent) => { dragId = id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); (e.currentTarget as HTMLElement).classList.add('drag'); }, onDragEnd: (e: React.DragEvent) => { dragId = null; (e.currentTarget as HTMLElement).classList.remove('drag'); document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); } });
 const dropProps = (onDrop: (id: string) => void) => ({ onDragOver: (e: React.DragEvent) => { if (!dragId) return; e.preventDefault(); e.currentTarget.classList.add('over'); }, onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) e.currentTarget.classList.remove('over'); }, onDrop: (e: React.DragEvent) => { e.preventDefault(); e.currentTarget.classList.remove('over'); const id = dragId; dragId = null; if (id) onDrop(id); } });
-function CardBody({ r }: { r: Rec }) {
+// 새 줄이나 새 기록을 제목 한 줄로 바로 추가하는 칸(기록 안의 표의 칸반의 칸마다, 캘린더의 그날, 리스트와 갤러리의 끝). Enter로 추가하고 칸은 열어 둔다
+export function QuickAdd({ label, onAdd, cls }: { label: string; onAdd: (title: string) => void; cls?: string }) {
+  const [on, setOn] = useState(false), ref = useRef<HTMLInputElement>(null);
+  if (!on) return <button type="button" className={'radd qa' + (cls ? ' ' + cls : '')} onClick={() => setOn(true)}><Ico k="plus" />{label}</button>;
+  const done = () => { const el = ref.current, t = el?.value.trim() || ''; if (!el || !t) { el?.focus(); return; } onAdd(t); el.value = ''; el.focus(); };
+  return <div className={'qa-f' + (cls ? ' ' + cls : '')}><input ref={ref} autoFocus className="cin" type="text" placeholder="제목 입력 후 Enter" aria-label={`${label}, 제목`}
+    onKeyDown={e => { if (isComposing(e)) return; if (e.key === 'Enter') { e.preventDefault(); done(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOn(false); } }} onBlur={e => { if (!e.target.value.trim()) setOn(false); }} />
+    <button type="button" className="btn sm p" onMouseDown={e => e.preventDefault()} onClick={done}>추가</button></div>;
+}
+// info: 카드 아래의 작은 글을 정하는 함수(기록 안의 표의 줄은 날짜, 숫자, 선택 값을 보인다)
+function CardBody({ r, info }: { r: Rec; info?: (r: Rec) => string[] }) {
   const k = S.kinds.get(r.kind), due = k?.props.some(p => p.key === 'date') && origName(k, 'date') !== '날짜' && r.props.date;
   return <button className="o" onClick={() => openRec(r.id)}>{hasCover(k) ? <Cover rec={r} kind={k} cls="mid" /> : null}<span style={{ minWidth: 0 }}><b>{r.title || '제목 없음'}</b>
-    <small>{[r.props.by, due ? fmt(due) + '까지' : '', r.props.rep ? repText(r.props, r.props.date || today()) : '', k?.id === 'money' && r.props.amount ? won(r.props.amount) : '', ...(r.props.tags || [])].filter(Boolean).join(', ') || k?.name}</small><ChkBar r={r} /></span></button>;
+    <small>{info ? info(r).join(', ') : [r.props.by, due ? fmt(due) + '까지' : '', r.props.rep ? repText(r.props, r.props.date || today()) : '', k?.id === 'money' && r.props.amount ? won(r.props.amount) : '', ...(r.props.tags || [])].filter(Boolean).join(', ') || k?.name}</small><ChkBar r={r} /></span></button>;
 }
-export function Board({ recs, by }: { recs: Rec[]; by?: Prop }) {
+// inline: 기록 창 안의 칸반(좁은 자리에 맞춰 그리고, 옆으로 넘치면 그 안에서만 넘긴다). onNew: 칸마다 새 줄(그 칸의 값으로 만든다). unit: 더 보기의 단위
+// 칸마다 처음 몇 장만 그리고(BOARD_CAP, 종류 화면은 200장) 나머지는 누를 때 더 그린다(1만 줄짜리 표도 느려지지 않게). 카드를 옮기면 실행 취소 한 번으로 되돌린다
+export function Board({ recs, by, inline, info, onNew, unit = '건' }: { recs: Rec[]; by?: Prop; inline?: boolean; info?: (r: Rec) => string[]; onNew?: (v: string | null, title: string) => void; unit?: string }) {
+  const [caps, setCaps] = useState<Record<string, number>>({}), step = inline ? BOARD_CAP : 200;
   if (!by) return <Empty title="칸반 보기로 나눌 속성이 없습니다">표 보기에서 선택 유형의 속성을 추가하면 선택지에 따라 칸이 나뉩니다.</Empty>;
   const L = recs.filter(r => S.kinds.get(r.kind)?.props.some(p => p.key === by.key)), opts = by.options || [], at = (r: Rec) => r.props[by.key] ?? by.def ?? null; // 비어 있으면 기본값의 칸에 둔다(메모의 단계)
   const cols: [string | null, string][] = [...(L.some(r => at(r) == null || !opts.includes(at(r))) ? [[null, '정해지지 않음'] as [null, string]] : []), ...opts.map(o => [o, o] as [string, string])];
-  const move = (id: string, v: string | null) => { const r = S.recs.get(id); if (!r || at(r) === v) return; UI.freshId = id; vt(() => setProp(r, by.key, v)); showToast(`${r.title}: ${v ?? '정해지지 않음'}`); };
-  return <NamedCtx.Provider value={L.length <= 60}><div className="kbwrap"><div className="kb" style={{ '--n': cols.length } as any}>{cols.map(([o, n]) => {
-    const C = L.filter(r => o == null ? (at(r) == null || !opts.includes(at(r))) : at(r) === o), nx = o == null ? opts[0] : opts[opts.indexOf(o) + 1];
-    return <div key={n} className="kcol" data-s={stepTone(by, o) || 'none'} {...dropProps(id => move(id, o))}><h3><i />{n}<span>{C.length}</span></h3>{C.map(r => <div key={r.id} className={'kcard' + (UI.freshId === r.id ? ' isnew' : '')} data-id={r.id} {...dragProps(r.id)}><CardBody r={r} />
-      {nx != null ? <button className="nx" onClick={() => move(r.id, nx)} aria-label={`${josa(nx, '으로')} 옮기기`} title={by.key === 'status' ? '다음 단계로' : '다음 칸으로'}><Ico k="next" /></button> : null}</div>)}</div>; })}</div></div>
-    <p className="cal-leg">{by.key === 'status' ? '카드를 끌어서 옮기거나 화살표 버튼으로 다음 단계로 옮길 수 있습니다.' : '카드를 끌거나 화살표 버튼을 눌러 다음 칸으로 옮길 수 있습니다.'}</p></NamedCtx.Provider>;
+  const move = (id: string, v: string | null) => { const r = S.recs.get(id); if (!r || at(r) === v) return; UI.freshId = id; vt(() => setProp(r, by.key, v, true)); showToast(`${r.title || '제목 없음'}: ${v ?? '정해지지 않음'}`, true); };
+  return <NamedCtx.Provider value={L.length <= 60}><div className={'kbwrap' + (inline ? ' inl' : '')}><div className={'kb' + (inline ? ' inl' : '')} style={{ '--n': cols.length } as any}>{cols.map(([o, n]) => {
+    const C = L.filter(r => o == null ? (at(r) == null || !opts.includes(at(r))) : at(r) === o), nx = o == null ? opts[0] : opts[opts.indexOf(o) + 1], cap = caps[n] || step;
+    return <div key={n} className="kcol" data-s={stepTone(by, o) || 'none'} {...dropProps(id => move(id, o))}><h3><i />{n}<span>{C.length.toLocaleString('ko-KR')}</span></h3>{C.slice(0, cap).map(r => <div key={r.id} className={'kcard' + (UI.freshId === r.id ? ' isnew' : '')} data-id={r.id} {...dragProps(r.id)}><CardBody r={r} info={info} />
+      {nx != null ? <button className="nx" onClick={() => move(r.id, nx)} aria-label={`${josa(nx, '으로')} 옮기기`} title={by.key === 'status' ? '다음 단계로' : '다음 칸으로'}><Ico k="next" /></button> : null}</div>)}
+      {C.length > cap ? <button type="button" className="radd kb-more" onClick={() => setCaps({ ...caps, [n]: cap + step })}><Ico k="down" />나머지 {(C.length - cap).toLocaleString('ko-KR')}{unit} 보기</button> : null}
+      {onNew ? <QuickAdd label="새 줄" cls="kb-add" onAdd={t => onNew(o, t)} /> : null}</div>; })}</div></div>
+    {inline ? null : <p className="cal-leg">{by.key === 'status' ? '카드를 끌어서 옮기거나 화살표 버튼으로 다음 단계로 옮길 수 있습니다.' : '카드를 끌거나 화살표 버튼을 눌러 다음 칸으로 옮길 수 있습니다.'}</p>}</NamedCtx.Provider>;
 }
 export function Quad({ recs, kind }: { recs: Rec[]; kind: Kind }) {
   const [a, b] = kind.props.filter(p => p.type === 'check');
@@ -253,33 +273,38 @@ export function MonthNav({ ym, onShift, onNow, now, note }: { ym: string; onShif
 }
 // 종류마다 보고 있던 달: 다른 화면에 다녀와도 그대로 둔다(앱을 닫기 전까지). 이번 달이면 기억하지 않는다
 const calYm = new Map<string, string>();
-export function CalendarView({ recs, kind }: { recs: Rec[]; kind: Kind | null }) {
-  const ck = kind?.id || 'works', [ym, setYm0] = useState(calYm.get(ck) || today().slice(0, 7)), [sel, setSel] = useState<string | null>(null);
+// dateKey: 캘린더에 쓸 날짜 칸(기록 안의 표는 보기 설정의 날짜 칸). inline: 기록 창 안의 캘린더(월 격자를 낮게 그리고 날짜를 누르면 그날의 목록을 연다).
+// onNew: 그날에 새 줄을 만드는 함수(기록 안의 표). memKey: 보고 있던 달을 기억할 열쇠(기록 안의 표는 표와 부모마다). unit: 건이나 줄
+export function CalendarView({ recs, kind, dateKey = 'date', inline, onNew, memKey, unit = '건' }: { recs: Rec[]; kind: Kind | null; dateKey?: string; inline?: boolean; onNew?: (d: string, title: string) => void; memKey?: string; unit?: string }) {
+  const ck = memKey || kind?.id || 'works', [ym, setYm0] = useState(calYm.get(ck) || today().slice(0, 7)), [sel, setSel] = useState<string | null>(null);
   const setYm = (v: string) => { if (v === today().slice(0, 7)) calYm.delete(ck); else calYm.set(ck, v); setYm0(v); };
   const ws = prefsOf(S.settings).weekStart, first = parseD(ym + '-01'), days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate(), lead = weekLead(first.getDay(), ws), T = today();
   const hol = useMemo(() => new Map(S.settings.holidays), [S.settings.holidays]);
   const byDay = useMemo(() => {
     const m = new Map<string, Rec[]>(), push = (d: string, r: Rec) => { let a = m.get(d); if (!a) m.set(d, a = []); a.push(r); };
     if (kind?.id === 'chore') { const s = ym + '-01', e = `${ym}-${String(days).padStart(2, '0')}`; for (const r of recs) if (r.props.freq !== '매일') for (const d of occurrences(r.props, s, e, holidaySet())) push(d, r); }
-    else for (const r of recs) { const d = r.props.date; if (d && String(d).startsWith(ym)) push(d, r); }
+    else for (const r of recs) { const d = r.props[dateKey]; if (d && String(d).startsWith(ym)) push(String(d).slice(0, 10), r); }
     return m;
-  }, [recs, ym, kind, days]);
+  }, [recs, ym, kind, days, dateKey]);
+  const undated = useMemo(() => inline ? recs.reduce((n, r) => n + (r.props[dateKey] ? 0 : 1), 0) : 0, [recs, dateKey, inline]);
   const shift = (n: number) => { const d = new Date(first.getFullYear(), first.getMonth() + n, 1); setYm(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); setSel(null); };
   const list = sel ? byDay.get(sel) || [] : [];
   return <><MonthNav ym={ym} onShift={shift} onNow={() => { setYm(T.slice(0, 7)); setSel(null); }} />
-    <div className="cal">{weekLabels(ws).map((w, i) => <div key={w} className={'wd' + (isSunCol(i, ws) ? ' red' : '')}>{w}</div>)}{Array.from({ length: lead }, (_, i) => <div key={'e' + i} className="day pad" />)}
+    <div className={'cal' + (inline ? ' inl' : '')}>{weekLabels(ws).map((w, i) => <div key={w} className={'wd' + (isSunCol(i, ws) ? ' red' : '')}>{w}</div>)}{Array.from({ length: lead }, (_, i) => <div key={'e' + i} className="day pad" />)}
       {Array.from({ length: days }, (_, i) => { const d = `${ym}-${String(i + 1).padStart(2, '0')}`, it = byDay.get(d) || [], ph = kind?.id === 'diary' ? it.find(r => r.photos[0]) : undefined, sun = isSunCol((lead + i) % 7, ws), h = hol.get(d);
         const spent = kind?.id === 'money' ? it.filter(r => r.props.flow !== '수입').reduce((s, r) => s + (Number(r.props.amount) || 0), 0) : 0;
-        return <button key={d} className={'day' + (ph ? ' has' : '') + (d === T ? ' now' : '') + (sel === d ? ' sel' : '') + (sun || h ? ' red' : '')} onClick={e => { if (kind?.id === 'money') openDrill({ title: `${fmt(d)} ${wday(d)}요일`, kind: 'money', sum: 'amount', filters: [{ key: 'date', op: 'in', value: `${d}..${d}` }], ...(it.some(r => r.props.flow === '수입') ? { group: 'flow' } : {}), add: { kind: 'money', props: { date: d, flow: '지출', pay: '카드' }, label: '이 날짜에 새 기록 추가' } }, e); else if (it.length === 1 && kind?.id !== 'chore' && kind?.id !== 'focus') openRec(it[0].id); else setSel(sel === d ? null : d); }} aria-label={`${i + 1}일, 기록 ${it.length}건`}>
+        return <button key={d} className={'day' + (ph ? ' has' : '') + (d === T ? ' now' : '') + (sel === d ? ' sel' : '') + (sun || h ? ' red' : '')} onClick={e => { if (kind?.id === 'money') openDrill({ title: `${fmt(d)} ${wday(d)}요일`, kind: 'money', sum: 'amount', filters: [{ key: 'date', op: 'in', value: `${d}..${d}` }], ...(it.some(r => r.props.flow === '수입') ? { group: 'flow' } : {}), add: { kind: 'money', props: { date: d, flow: '지출', pay: '카드' }, label: '이 날짜에 새 기록 추가' } }, e); else if (it.length === 1 && !inline && kind?.id !== 'chore' && kind?.id !== 'focus') openRec(it[0].id); else setSel(sel === d ? null : d); }} aria-label={`${i + 1}일, ${inline ? '' : '기록 '}${it.length}${unit}`}>
           <span className="dn"><b>{i + 1}</b>{h ? <i>{h}</i> : null}</span>{ph ? <Pic id={ph.photos[0]} /> : null}
           {kind?.id === 'money' ? (spent ? <span className="dsum"><span>{spent.toLocaleString('ko-KR')}</span><span>{shortWon(spent)}</span></span> : null) : !ph && it.length ? <><span className="dl">{it.slice(0, 2).map(r => <em key={r.id} {...(kind?.id === 'food' && inStock(r) && ['over', 'today', 'soon'].includes(expiry(r.props.date, T).tone) ? { 'data-t': 'soon' } : {})}>{r.title}</em>)}{it.length > 2 ? <em className="more">외 {it.length - 2}건</em> : null}</span><span className="dots">{it.slice(0, 4).map(r => <i key={r.id} />)}</span></> : null}</button>; })}{Array.from({ length: (7 - (lead + days) % 7) % 7 }, (_, i) => <div key={'t' + i} className="day pad" />)}</div>
-    {sel ? <div className="daybox"><div className="gh">{fmt(sel)} {wday(sel)}요일<span>{list.length}건</span></div>
+    {sel ? <div className="daybox"><div className="gh">{fmt(sel)} {wday(sel)}요일<span>{list.length.toLocaleString('ko-KR')}{unit}</span></div>
       {/* 핵심 3가지: 그날의 계획 블록과 실제로 쓴 시간을 일정표로 보여 준다(보기만) */}
       {kind?.id === 'focus' && list.length ? <div className="dayplan"><DayPlan items={list} events={prefsOf(S.settings).connect.calendar ? agendaFor(sel)?.events || [] : []} hours={prefsOf(S.settings).focus.hours} onOpen={r => openRec(r.id)} />
         <p className="cal-leg">테두리가 있는 블록은 계획한 시간이고, 오른쪽의 띠는 실제로 사용한 시간입니다. 시간을 잰 기록이 없는 일은 계획한 시작 시각부터 실제로 사용한 만큼을 빗금으로 표시합니다.</p></div> : null}
-      {list.map(r => <button key={r.id} className="lk" onClick={() => openRec(r.id)}><b>{r.title || '제목 없음'}</b><span>{S.kinds.get(r.kind)?.name}{r.props.amount ? ', ' + won(r.props.amount) : ''}</span></button>)}
-      {kind && kind.id !== 'chore' ? <button className="radd" onClick={() => { const r = addRec(kind.id, { props: { date: sel } }); setUI({ open: r.id }, true); }}><Ico k="plus" />이 날짜에 새 기록 추가</button> : null}</div> : null}
-    <p className="cal-leg">{kind?.id === 'chore' ? '다음 예정일을 기준으로 앞으로의 일정을 보여 줍니다. 매일 하는 일은 캘린더가 복잡해지지 않도록 제외했습니다.' : kind?.id === 'diary' ? '사진이 있는 날은 사진으로 표시합니다. 날짜를 누르면 그날의 기록을 볼 수 있습니다.' : kind?.id === 'food' ? '재료를 유통기한에 표시합니다. 다 쓰거나 버린 재료는 표시하지 않습니다. 날짜를 누르면 그날 유통기한이 지나는 재료가 아래에 표시됩니다.' : kind?.id === 'money' ? '날짜를 누르면 그날의 내역과 합계가 표시됩니다.' : kind?.id === 'focus' ? '날짜를 누르면 그날의 계획과 실제로 사용한 시간이 일정표에 표시됩니다.' : '날짜를 누르면 그날의 기록이 아래에 표시됩니다.'}</p></>;
+      {list.slice(0, 200).map(r => <button key={r.id} className="lk" onClick={() => openRec(r.id)}><b>{r.title || '제목 없음'}</b><span>{[inline ? '' : S.kinds.get(r.kind)?.name, r.props.amount ? won(r.props.amount) : ''].filter(Boolean).join(', ')}</span></button>)}
+      {list.length > 200 ? <p className="note-ex">앞의 200{unit}만 표시했습니다. 표 보기에서 날짜로 필터를 걸면 모두 볼 수 있습니다.</p> : null}
+      {onNew ? <QuickAdd key={sel} label="이 날짜에 새 줄 추가" onAdd={t => onNew(sel, t)} />
+        : kind && kind.id !== 'chore' && !kind.sub ? <button className="radd" onClick={() => { const r = addRec(kind.id, { props: { [dateKey]: sel } }); setUI({ open: r.id }, true); }}><Ico k="plus" />이 날짜에 새 기록 추가</button> : null}</div> : null}
+    {inline ? <p className="cal-leg">날짜를 누르면 그날의 줄이 아래에 표시되고 새 줄을 추가할 수 있습니다.{undated ? ` 날짜가 비어 있는 ${undated.toLocaleString('ko-KR')}${unit}은 캘린더에 표시되지 않습니다.` : ''}</p> : <p className="cal-leg">{kind?.id === 'chore' ? '다음 예정일을 기준으로 앞으로의 일정을 보여 줍니다. 매일 하는 일은 캘린더가 복잡해지지 않도록 제외했습니다.' : kind?.id === 'diary' ? '사진이 있는 날은 사진으로 표시합니다. 날짜를 누르면 그날의 기록을 볼 수 있습니다.' : kind?.id === 'food' ? '재료를 유통기한에 표시합니다. 다 쓰거나 버린 재료는 표시하지 않습니다. 날짜를 누르면 그날 유통기한이 지나는 재료가 아래에 표시됩니다.' : kind?.id === 'money' ? '날짜를 누르면 그날의 내역과 합계가 표시됩니다.' : kind?.id === 'focus' ? '날짜를 누르면 그날의 계획과 실제로 사용한 시간이 일정표에 표시됩니다.' : '날짜를 누르면 그날의 기록이 아래에 표시됩니다.'}</p>}</>;
 }
 
 /* ---------- 사진 일기와 목록 ---------- */
@@ -292,14 +317,17 @@ export function PhotoView({ recs }: { recs: Rec[] }) {
     <button className={'lead' + (a.photos[0] ? '' : ' nop')} onClick={() => openRec(a.id)}>{a.photos[0] ? <Pic id={a.photos[0]} size="full" recId={a.id} /> : null}<span><span className="d-date">{date(a)}</span><span className="d-title" style={{ display: 'block' }}>{a.title || '제목 없음'}</span><span className="d-ex">{excerpt(a.body)}</span></span></button>
     <div className="dgrid">{rest.map(r => <button key={r.id} className="dcard" onClick={() => openRec(r.id)}>{r.photos[0] ? <Pic id={r.photos[0]} recId={r.id} /> : null}<span className="d-date">{date(r)}</span><span className="d-title">{r.title || '제목 없음'}</span><span className="d-ex">{excerpt(r.body)}</span></button>)}</div></NamedCtx.Provider>;
 }
-export function ListView({ recs, groupBy }: { recs: Rec[]; groupBy?: Prop }) {
-  if (!recs.length) return <Empty title="기록이 없습니다" />;
+// 기록 안의 표(inline): limit만큼만 그리고 onMore로 늘린다. info를 주면 카드 아래에 그 값들(날짜, 숫자, 선택)을 보인다
+export function ListView({ recs: all, groupBy, limit, onMore, info, unit = '건' }: { recs: Rec[]; groupBy?: Prop; limit?: number; onMore?: () => void; info?: (r: Rec) => string[]; unit?: string }) {
+  if (!all.length) return <Empty title="기록이 없습니다" />;
+  const recs = limit ? all.slice(0, limit) : all;
   // 스크랩과 자료실은 출처다: 메모가 연결하지 않은 것에는 표시를 붙인다(메모를 메뉴에 켜 두었을 때만)
   const moved = recs.some(r => SOURCE_KINDS.includes(r.kind)) && shownIn('note', prefsOf(S.settings).hidden) && !S.kinds.get('note')?.hidden ? movedNow() : null;
   // 한 종류만 모인 목록에서는 카드마다 종류 이름을 되풀이하지 않는다(출처의 주소만 남긴다)
   const mixed = recs.some(r => r.kind !== recs[0].kind);
   return <>{groupRecs(recs, groupBy, S.kinds).map(([g, it]) => <div key={g ?? '_'}>{g != null ? <div className="gh">{g}<span>{it.length}</span></div> : null}
-    <div className="ngrid">{it.map(r => { const k = S.kinds.get(r.kind), src = r.props.src ? String(r.props.src).replace(/^https?:\/\/(www\.)?/, '').split('/')[0] : '', label = [mixed ? k?.name : '', src].filter(Boolean).join(', '); return <button key={r.id} className={'ncard' + (UI.freshId === r.id ? ' isnew' : '')} data-id={r.id} onClick={() => openRec(r.id)}>
+    <div className={'ngrid' + (info ? ' inl' : '')}>{it.map(r => { const k = S.kinds.get(r.kind), src = r.props.src ? String(r.props.src).replace(/^https?:\/\/(www\.)?/, '').split('/')[0] : '', label = [mixed ? k?.name : '', src].filter(Boolean).join(', '); return <button key={r.id} className={'ncard' + (UI.freshId === r.id ? ' isnew' : '')} data-id={r.id} onClick={() => openRec(r.id)}>
       {label ? <span className="kind">{label}</span> : null}<b>{r.title || '제목 없음'}</b>{r.body ? <p>{excerpt(r.body)}</p> : null}<ChkBar r={r} />
-      <span className="f">{r.props.date ? <span>{fmt(r.props.date)}{r.kind === 'event' ? ` ${wday(r.props.date)}요일` : ''}</span> : null}{r.kind === 'event' ? <span>{r.props.slot || '종일'}</span> : null}{r.kind === 'event' && r.props.place ? <span>{r.props.place}</span> : null}{(r.props.people || []).length ? <span>{r.kind === 'event' ? '만난 사람' : '참석'} {(r.props.people as string[]).join(', ')}</span> : null}{(r.props.tags || []).map((t: string) => <span key={t} className="tg sm" style={{ '--th': tintHue(t) } as any}>{t}</span>)}{moved && SOURCE_KINDS.includes(r.kind) && !moved.has(r.id) ? <span className="unmoved">메모로 옮기지 않음</span> : null}{(n => n ? <span className="rtn">{tableNote(n)}</span> : null)(rowTotal(r.id))}</span></button>; })}</div></div>)}</>;
+      {info ? <span className="f">{info(r).map((x, i) => <span key={i}>{x}</span>)}</span> : <span className="f">{r.props.date ? <span>{fmt(r.props.date)}{r.kind === 'event' ? ` ${wday(r.props.date)}요일` : ''}</span> : null}{r.kind === 'event' ? <span>{r.props.slot || '종일'}</span> : null}{r.kind === 'event' && r.props.place ? <span>{r.props.place}</span> : null}{(r.props.people || []).length ? <span>{r.kind === 'event' ? '만난 사람' : '참석'} {(r.props.people as string[]).join(', ')}</span> : null}{(r.props.tags || []).map((t: string) => <span key={t} className="tg sm" style={{ '--th': tintHue(t) } as any}>{t}</span>)}{moved && SOURCE_KINDS.includes(r.kind) && !moved.has(r.id) ? <span className="unmoved">메모로 옮기지 않음</span> : null}{(n => n ? <span className="rtn">{tableNote(n)}</span> : null)(rowTotal(r.id))}</span>}</button>; })}</div></div>)}
+    {onMore && all.length > recs.length ? <button type="button" className="radd" onClick={onMore}><Ico k="down" />나머지 {(all.length - recs.length).toLocaleString('ko-KR')}{unit} 보기</button> : null}</>;
 }

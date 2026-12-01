@@ -1,6 +1,6 @@
 // 종류 화면의 도구 가운데 평소에는 숨어 있다가 필요할 때 나오는 것: 더보기 메뉴(여러 줄 선택, CSV 다운로드와 가져오기, 템플릿, 숨긴 칸),
 // 줄을 골랐을 때만 나오는 막대(값 바꾸기, 태그 추가, 보관, 삭제), CSV 가져오기 창, 템플릿 편집 창. 계산은 csv.ts, schema.ts, columns.ts에 있다.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { josa, Kind, Prop, Rec, relIds, TYPE_LABEL, today, uid } from './model';
 import { bulkAdd, cascadeCount, delMany, editKind, patchMany, pushUndo, recsOf, removeWhere, S, saveKind, showToast } from './store';
 import { cleanTemplate, CHANGEABLE } from './schema';
@@ -13,7 +13,8 @@ import { DateField, Pop, RelField, Select } from './inputs';
 import { Ico, isComposing, SAMPLE } from './ui';
 
 /* ---------- 더보기 메뉴 ---------- */
-export interface MoreItem { label: string; icon: string; run: () => void; off?: boolean }
+// head: 이 항목 앞에 묶음 이름을 적는다(기록 안의 표의 보기 묶음). on: 고를 수 있는 항목이면 지금 고른 것인지(지금 보기)
+export interface MoreItem { label: string; icon: string; run: () => void; off?: boolean; head?: string; on?: boolean }
 export function KindMore({ items }: { items: MoreItem[] }) {
   const [open, setOpen] = useState(false), btn = useRef<HTMLButtonElement>(null), list = useRef<HTMLDivElement>(null);
   useEffect(() => { if (open) (list.current?.querySelector('button:not(:disabled)') as HTMLElement | null)?.focus(); }, [open]);
@@ -23,7 +24,7 @@ export function KindMore({ items }: { items: MoreItem[] }) {
     <button ref={btn} type="button" className="tool kmore" aria-label="더보기" title="더보기" aria-haspopup="menu" aria-expanded={open} onClick={() => open ? close() : setOpen(true)}><Ico k="dots" /></button>
     {open && btn.current ? <Pop anchor={btn.current} onClose={close} cls="menu" title="더보기">
       <div ref={list} className="cm" role="menu" onKeyDown={e => { if (e.key === 'Escape' && !isComposing(e)) { e.preventDefault(); e.stopPropagation(); close(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const bs = [...(list.current?.querySelectorAll('button:not(:disabled)') || [])] as HTMLElement[], i = bs.indexOf(document.activeElement as HTMLElement); bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length]?.focus(); } }}>
-        {items.map(x => <button key={x.label} type="button" role="menuitem" className="cm-i" disabled={x.off} onClick={() => { close(false); x.run(); }}><Ico k={x.icon} />{x.label}</button>)}
+        {items.map(x => <Fragment key={x.label}>{x.head ? <div className="cm-h" role="presentation">{x.head}</div> : null}<button type="button" role={x.on === undefined ? 'menuitem' : 'menuitemradio'} {...(x.on === undefined ? {} : { 'aria-checked': x.on })} className="cm-i" disabled={x.off} onClick={() => { close(false); x.run(); }}><Ico k={x.icon} />{x.label}{x.on ? <Ico k="check" cls="i cm-on" /> : null}</button></Fragment>)}
       </div></Pop> : null}
   </>;
 }

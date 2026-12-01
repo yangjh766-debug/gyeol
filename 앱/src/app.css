@@ -1923,3 +1923,49 @@ p.pim-msg{display:block}
   .cv-row{flex-wrap:wrap} .cv-row .o{flex:1 1 100%} .cv-row>.btn,.cv-row>.gs-sent{margin:-4px 0 8px 22px}
   .cv-new{padding-inline:0}
 }
+
+/* ---------- 기록 안의 표의 보기(2026-12-01): 보기 전환, 칸반, 캘린더, 리스트, 말로 만들기 ---------- */
+.rtv{flex:none;min-width:0}
+.rtv .seg button{padding:3px 10px;font-size:calc(12.5px*var(--fz))}
+.rtb-x .rtw{padding:5px 9px} .rtb-x .rtw svg{width:15px;height:15px}
+.cm-h{padding:8px 10px 3px;font-size:calc(11.5px*var(--fz));font-weight:600;color:var(--ink-3);letter-spacing:.01em}
+.cm-h:not(:first-child){margin-top:4px;border-top:1px solid var(--line-2);padding-top:9px}
+.cm-i .cm-on{margin-left:auto;color:var(--accent)}
+.rtb .kbwrap.inl{margin:0 0 6px;padding:2px 0 12px}
+.kb.inl{grid-template-columns:repeat(var(--n,3),minmax(160px,1fr));gap:10px}
+.kb.inl .kcol{min-height:96px;border-radius:16px;padding:12px 8px 8px}
+.kb.inl .kcard{padding:8px 6px 8px 10px;border-radius:12px}
+.kb.inl .kcard b{font-size:calc(13.5px*var(--fz))}
+.kcol>.radd{height:34px;padding:0 6px;font-size:calc(13px*var(--fz))}
+.qa-f{display:flex;gap:6px;align-items:center;min-width:0;margin:4px 0}
+.qa-f .cin{flex:1;min-width:0;min-height:34px;padding:6px 10px;border-radius:10px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line-2)}
+.qa-f .btn{flex:none}
+.rtb .calnav{margin-bottom:8px}
+.rtb .calnav b{font-size:calc(20px*var(--fz));min-width:84px;margin-right:4px}
+.rtb .calnav b small{font-size:calc(12.5px*var(--fz))}
+.cal.inl{gap:0 4px;max-width:none}
+.cal.inl .day{aspect-ratio:auto;height:62px}
+.cal.inl .day .dn{top:4px;font-size:calc(11.5px*var(--fz))}
+.cal.inl .day .dn b{min-width:20px;height:20px}
+.cal.inl .day .dl{bottom:5px;left:3px;right:2px}
+.cal.inl .day .dl em{font-size:calc(11px*var(--fz))}
+.rtb .daybox{margin-top:6px}
+.rtb .cal-leg{margin:8px 0 14px}
+.ngrid.inl{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.ngrid.inl .ncard{padding:12px 14px 11px;border-radius:14px;gap:4px}
+.ngrid.inl .ncard b{font-size:calc(15px*var(--fz))}
+.ngrid.inl .ncard p{-webkit-line-clamp:2;font-size:calc(13px*var(--fz))}
+.ngrid.inl .ncard .f{padding-top:4px}
+.wall.inl{grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:18px 14px}
+.rtwd{margin:6px 0 10px}
+.rtwd .wpv b{flex:none}
+.rtwd .wline{font-size:calc(14px*var(--fz));color:var(--ink);font-weight:500;min-width:0;overflow-wrap:anywhere}
+@media (max-width:619px){
+  .rtv{flex:1 1 100%}
+  .rtv .seg{display:grid;width:100%}
+  .kb.inl{grid-template-columns:repeat(var(--n,3),minmax(min(232px,74vw),1fr))}
+  .cal.inl{gap:0 2px}
+  .cal.inl .day{height:48px}
+  .cal.inl .day .dl{display:none}
+  .cal.inl .day .dots{display:flex}
+}

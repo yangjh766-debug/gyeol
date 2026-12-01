@@ -170,6 +170,20 @@ const rpc = async (method, params) => (await fetch(URL + 'mcp', { method: 'POST'
     ok('관계 색인에서 줄이 부모와 "속한 기록"으로 이어진다', JSON.stringify(rel).includes('속한 기록') && JSON.stringify(rel).includes(ht), JSON.stringify(rel).slice(0, 120));
     await sync(A); await A.waitForTimeout(400);
     ok('클로드가 더한 줄이 가의 기록 창 표에 보인다', await A.evaluate(t => [...document.querySelectorAll('.sheet .rtb .tr[data-id] .c.ti')].some(e => e.textContent === t), `2회 ${tag}`));
+    // 보기 설정(2026-12-01): 가에서 표 머리의 보기 전환으로 칸반을 고르면 표 종류의 보기 설정(tv)으로 나에 전해진다. 클로드 창구의 set_view로 캘린더를 정하면
+    // 열어 둔 가의 기록 창 표가 맞춘 뒤 바로 캘린더로 보이고, 쓸 수 없는 보기는 까닭과 함께 거절한다. 기록(부모와 줄)은 바뀌지 않는다
+    { const recsSig = async () => JSON.stringify((await recs(B)).filter(r => r.id === host?.id || r.props?.parent === host?.id).map(r => [r.id, r.updatedAt]).sort());
+      await A.evaluate(() => [...document.querySelectorAll('.sheet .rtb .rtv .seg button')].find(e => e.textContent.trim() === '칸반')?.click()); await A.waitForTimeout(1800); await sync(B);
+      const tvB = (await kindsOf(B)).find(k => k.id === tk?.id)?.tv;
+      ok('가에서 고른 칸반이 나의 표 종류 보기 설정으로 전해진다', tvB?.v === 'board' && tvB?.at > 0, JSON.stringify(tvB)); // 칸반을 나누는 칸은 고르지 않았으니 비어 있고 기본(형식)으로 본다
+      const before = await recsSig();
+      const sv = await rpc('tools/call', { name: 'set_view', arguments: { parent: host?.id, view: '캘린더', sort: { 속성: '날짜', dir: 1 } } });
+      const svBad = await rpc('tools/call', { name: 'set_view', arguments: { parent: host?.id, view: '갤러리' } });
+      ok('클로드 창구 set_view: 맞는 보기는 바꾸고, 쓸 수 없는 보기는 까닭과 함께 거절한다', !sv.result?.isError && /보기를 정했습니다: 캘린더/.test(sv.result?.content?.[0]?.text || '') && svBad.result?.isError === true && /쓸 수 있는 보기/.test(svBad.result?.content?.[0]?.text || ''), (sv.result?.content?.[0]?.text || '').slice(0, 90) + ' / ' + (svBad.result?.content?.[0]?.text || '').slice(0, 60));
+      await sync(A); await A.waitForTimeout(500);
+      ok('클로드가 정한 보기가 맞춘 뒤 열어 둔 가의 기록 창 표에 바로 보인다(캘린더)', (await A.evaluate(() => document.querySelector('.sheet .rtb')?.getAttribute('data-view'))) === 'calendar');
+      await sync(B); ok('set_view는 기록을 바꾸지 않는다(부모와 줄의 고친 때가 그대로)', (await recsSig()) === before);
+      await A.evaluate(() => [...document.querySelectorAll('.sheet .rtb .rtv .seg button')].find(e => e.textContent.trim() === '표')?.click()); await A.waitForTimeout(1200); }
     // 즐겨찾기: 가에서 표 머리의 별을 누르면 설정의 favs로 나에 전해지고, 나의 옆 메뉴 즐겨찾기 묶음에 보인다(부모를 지우면 조용히 빠지고 실행 취소로 돌아온다)
     await A.evaluate(() => document.querySelector('.sheet .rtb .rtb-h .favb')?.click()); await A.waitForTimeout(1800); await sync(B); await B.waitForTimeout(400);
     const favB = () => B.evaluate(() => [...document.querySelectorAll('.fvg .fv')].map(e => e.querySelector('.fv-t > :first-child').textContent + '|' + e.querySelector('.fv-t small').textContent));

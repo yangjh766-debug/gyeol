@@ -20,6 +20,7 @@ import { inStock } from './cook';
 import { Pantry, ShopList } from './CookViews';
 import { Empty, go, Ico, isComposing, openRec, SAMPLE, Seg, setUI, useNarrow, vt } from './ui';
 import { Board, CalendarView, CellOf, ListView, newProps, PhotoView, Quad, Table, Wall } from './views';
+import { boardProps, dateProps, rowInfo, tableViews, tvOf, withTv } from './tview';
 import { DateField, Method, Pop, Select } from './inputs';
 import { Chores, Ledger } from './special';
 import { LinkMap, ZettelIntro } from './ZettelViews';
@@ -39,19 +40,20 @@ function KindDelete({ kind, n }: { kind: Kind; n: number }) {
 }
 
 // cs: 표의 칸 설정(숨김, 순서, 합계 줄의 계산). 보는 방법이라 기기에 저장한다
-interface State { view: ViewId; filters: Filter[]; sort: Sort; group: string; boardBy: string; cs: ColState }
+// tvAt: 이 기기가 마지막으로 따른 종류의 보기 설정(Kind.tv)의 때. 클로드나 말로 정한 보기가 그보다 늦으면 한 번 따른다
+interface State { view: ViewId; filters: Filter[]; sort: Sort; group: string; boardBy: string; cs: ColState; tvAt?: number }
 const DEF: Sort = { key: 'date', dir: -1 };
 const mem = new Map<string, State>();
 // 설정에서 기본 보기를 바꾸면 기억해 둔 보기를 버리고 새 설정으로 다시 연다
 export const resetViews = () => mem.clear();
 // 필터, 정렬, 그룹은 기기에 저장해 다른 화면에 다녀오거나 새로 고쳐도 그대로 둔다
 const savedState = (id: string): Partial<State> | null => { try { const j = JSON.parse(localStorage.getItem('jachwi-kindstate-' + id) || 'null'); return j && typeof j === 'object' ? j : null; } catch { return null; } };
-const keepState = (id: string, s: State) => { try { localStorage.setItem('jachwi-kindstate-' + id, JSON.stringify({ filters: s.filters, sort: s.sort, group: s.group, boardBy: s.boardBy, ...(emptyCols(s.cs) ? {} : { cs: s.cs }) })); } catch { /* 저장하지 못해도 동작에는 지장이 없다 */ } };
+const keepState = (id: string, s: State) => { try { localStorage.setItem('jachwi-kindstate-' + id, JSON.stringify({ filters: s.filters, sort: s.sort, group: s.group, boardBy: s.boardBy, ...(s.tvAt ? { tvAt: s.tvAt } : {}), ...(emptyCols(s.cs) ? {} : { cs: s.cs }) })); } catch { /* 저장하지 못해도 동작에는 지장이 없다 */ } };
 const savedView = (id: string): ViewId | null => { try { return localStorage.getItem('jachwi-view-' + id) as ViewId | null; } catch { return null; } };
 // 다른 화면에서 조건을 걸어 종류 화면을 연다(드릴다운의 "이 조건으로 표 보기", 다른 종류에 만든 계산 칸 보러 가기)
-export function openKindWith(id: string, p: { filters?: Filter[]; sort?: Sort; group?: string; view?: ViewId; cs?: ColState }) {
-  const views = S.kinds.get(id)?.views || ['table'], view = p.view && views.includes(p.view) ? p.view : views.includes('table') ? 'table' : views[0];
-  const st: State = { view, filters: p.filters || [], sort: p.sort || DEF, group: p.group || '', boardBy: mem.get(id)?.boardBy || '', cs: p.cs || mem.get(id)?.cs || colStateOf(savedState(id)?.cs) };
+export function openKindWith(id: string, p: { filters?: Filter[]; sort?: Sort; group?: string; view?: ViewId; cs?: ColState; boardBy?: string }) {
+  const k = S.kinds.get(id), views = k?.views || ['table'], view = p.view && views.includes(p.view) ? p.view : views.includes('table') ? 'table' : views[0];
+  const st: State = { view, filters: p.filters || [], sort: p.sort || DEF, group: p.group || '', boardBy: p.boardBy || mem.get(id)?.boardBy || '', cs: p.cs || mem.get(id)?.cs || colStateOf(savedState(id)?.cs), tvAt: Math.max(k?.tv?.at || 0, k?.tv?.lat || 0) };
   mem.set(id, st); keepState(id, st);
 }
 const OWN: ViewId[] = ['chores', 'ledger', 'pantry', 'shop', 'tray', 'week'];
@@ -81,13 +83,26 @@ export function KindPage({ id }: { id: string }) {
   useV();
   // 여러 종류를 모아 보는 화면: 작품(영화, 책, 음악)과 지식 표(메모, 스크랩, 자료실, 책)
   const know = id === KNOW_ID, agg = id === 'works' || know, kind = agg ? null : S.kinds.get(id) ?? null, sub = !!kind?.sub; // sub: 기록 안의 표의 종류(크게 보기)
-  const views: ViewId[] = know ? ['table'] : agg ? ['wall', 'table', 'board', 'calendar'] : sub ? ['table'] : kind?.views ?? ['table'];
+  // 기록 안의 표의 크게 보기는 기록 창의 표와 같은 보기(tview.ts의 tableViews)를 고르고, 지금 보기는 표 종류의 보기 설정(Kind.tv)을 따른다
+  const subPhotos = useMemo(() => sub ? recsOf(id).some(r => r.photos.length > 0) : false, [sub, id, kind]);
+  const views: ViewId[] = know ? ['table'] : agg ? ['wall', 'table', 'board', 'calendar'] : sub ? tableViews(kind!, subPhotos) : kind?.views ?? ['table'];
   const [, force] = useState(0), narrow = useNarrow(), fbtn = useRef<HTMLButtonElement>(null), [fform, setFform] = useState(false), [pform, setPform] = useState(false), [words, setWords] = useState(false), [hand, setHand] = useState(false), [fk, setFk] = useState('title'), [panel, setPanel] = useState<'' | 'csv' | 'tpl' | 'obs' | 'card' | 'ing'>(''), [sel, setSel] = useState<Set<string> | null>(null);
   // 아이폰 폭의 필터 창을 열면 창으로 초점을 옮긴다(Esc로 닫을 수 있게)
   useEffect(() => { if (fform && narrow) (document.querySelector('.fsh-b') as HTMLElement | null)?.focus({ preventScroll: true }); }, [fform, narrow]);
   let st = mem.get(id);
   if (!st) { const fixed = prefsOf(S.settings).views[id] as ViewId | undefined, v = fixed && views.includes(fixed) ? fixed : savedView(id); const old = savedState(id); st = { view: v && views.includes(v) ? v : views[0], filters: Array.isArray(old?.filters) ? old!.filters!.filter(f => okFilter(f)) : [], cs: know && !old?.cs ? { hide: KNOW_HIDE } : colStateOf(old?.cs), sort: old?.sort && typeof old.sort.key === 'string' ? old.sort : DEF, group: typeof old?.group === 'string' ? old.group : '', boardBy: typeof old?.boardBy === 'string' ? old.boardBy : '' }; mem.set(id, st); }
   if (!views.includes(st.view)) st.view = views[0];
+  // 종류의 보기 설정: 기록 안의 표는 그대로 따르고, 다른 종류는 클로드나 말로 정한 보기가 이 기기가 따른 때보다 늦으면 한 번 따른다(보기, 칸반 기준, 필터, 정렬, 그룹)
+  const tv = kind?.tv, tvNow = sub && kind ? tvOf(kind, views) : null;
+  if (tvNow) { st.view = tvNow.v; st.boardBy = tvNow.by; }
+  else if (tv && !agg && Math.max(tv.at || 0, tv.lat || 0) > (st.tvAt || 0)) {
+    const seen = st.tvAt || 0;
+    if ((tv.at || 0) > seen && views.includes(tv.v)) { st.view = tv.v; if (tv.by) st.boardBy = tv.by; try { localStorage.setItem('jachwi-view-' + id, tv.v); } catch { /* 기억하지 못해도 동작에는 지장이 없다 */ } }
+    if ((tv.lat || 0) > seen) { if (tv.filters) st.filters = tv.filters.filter(f => okFilter(f)); if (tv.sort !== undefined) st.sort = tv.sort || DEF; if (tv.group !== undefined) st.group = tv.group; }
+    st.tvAt = Math.max(tv.at || 0, tv.lat || 0); keepState(id, st);
+  }
+  // 기록 안의 표의 크게 보기에서 보기를 바꾸면 표 종류의 보기 설정에 적는다(기록 창의 표와 다른 기기에도 같게 보인다. 실행 취소 한 번)
+  const setSubTv = (p: { v?: ViewId; by?: string }) => { if (kind) editKind(kind.id, x => withTv(x, p, Date.now()), p.v ? `보기를 ${josa(VIEW_LABEL[p.v], '으로')} 바꿨습니다.` : '칸반을 나누는 기준을 바꿨습니다.'); };
   const upd = (p: Partial<State>, animate = false) => { const f = () => { Object.assign(st!, p); keepState(id, st!); force(x => x + 1); }; animate ? vt(f) : f(); if (p.view) { try { localStorage.setItem('jachwi-view-' + id, p.view); } catch { /* 기억하지 못해도 동작에는 지장이 없다 */ } } };
   // 기록 안의 표의 크게 보기: 부모로 걸렀으면 그 기록의 줄만 센다(필터를 지우면 모든 기록의 줄이 보인다)
   const pid0 = kind?.sub ? (st.filters.find(f => f.key === PARENT && f.op === 'is')?.value || '') : '';
@@ -125,7 +140,7 @@ export function KindPage({ id }: { id: string }) {
   const counts = useMemo(() => base.length <= 3000 ? lenses.map(l => applyFilters(base, l.filters, env).length) : null, [base, lenses, T]); // 기록이 아주 많으면 개수는 세지 않는다(칸을 고칠 때마다 다시 세게 된다)
   if (!agg && (!kind || kind.hidden)) return <><div className="head"><div><h1>종류를 찾을 수 없음</h1></div></div><div className="body"><Empty title="해당 종류를 찾을 수 없습니다" action="오늘 화면으로" onAction={() => go('today')}>삭제된 종류이거나 주소가 바뀌었습니다.</Empty></div></>;
 
-  const selects = props.filter(p => p.type === 'select' && p.key !== 'kind'), board = st.view === 'board';
+  const selects = sub && kind ? boardProps(kind) : props.filter(p => p.type === 'select' && p.key !== 'kind'), board = st.view === 'board';
   const boardBy = selects.find(p => p.key === st!.boardBy) || selects.find(p => p.key === 'status') || selects[0];
   const groupable = props.filter(p => ['select', 'rating', 'date', 'check'].includes(p.type)), groupBy = st.view === 'table' || st.view === 'wall' || st.view === 'list' ? groupable.find(p => p.key === st!.group) : undefined;
   const special = ['chores', 'ledger', 'quad', 'photo', 'calendar', 'pantry', 'shop', 'graph', 'tray', 'week'].includes(st.view), own = OWN.includes(st.view);
@@ -135,7 +150,8 @@ export function KindPage({ id }: { id: string }) {
   // 지식 표의 여러 줄 고치기: 계산 칸과 종류를 뺀 공통 속성을 바꾸고, 그 종류에 없는 속성이나 선택지에 없는 값은 건너뛴다
   const knowKind: Kind | null = know ? { id: KNOW_ID, name: KNOW_NAME, group: '', props: knowEditable(props), cover: 'none', views: ['table'], updatedAt: 0 } : null;
   // 보기를 고르면 필터, 정렬, 그룹이 한 번에 바뀐다. 전용 화면(가계부의 달마다 같은)에서는 표로 옮긴다
-  const applyLens = (l: { filters: Filter[]; sort?: Sort | null; group?: string; view?: ViewId; cols?: ColState }) => { const view = l.view && views.includes(l.view) ? l.view : own && views.includes('table') ? 'table' : st!.view; upd({ filters: l.filters, sort: l.sort || DEF, group: l.group || '', view, ...(l.cols ? { cs: colStateOf(l.cols) } : {}) }, true); };
+  // 말로 만들기가 보기 이름(칸반으로, 캘린더로)과 칸반을 나누는 칸을 읽었으면 그 보기로 바꾼다
+  const applyLens = (l: { filters: Filter[]; sort?: Sort | null; group?: string; view?: ViewId; cols?: ColState; by?: string }) => { const view = l.view && views.includes(l.view) ? l.view : own && views.includes('table') ? 'table' : st!.view; upd({ filters: l.filters, sort: l.sort || DEF, group: l.group || '', view, ...(l.by ? { boardBy: l.by } : {}), ...(l.cols ? { cs: colStateOf(l.cols) } : {}) }, true); };
   const now = { filters: st.filters, sort: st.sort, group: st.group }, on = (l: Lens) => sameLens(l, now, DEF), isAll = !st.filters.length && !st.group && st.sort.key === DEF.key && st.sort.dir === DEF.dir;
   // 빈 상태: 기록이 하나도 없으면 무엇을 하면 되는지와 첫 기록을 만드는 버튼을, 조건에 걸러져 없으면 조건을 푸는 버튼을 보여 준다
   const addNew = () => { if (!kind) return; const r = addRec(kind.id, withTemplate(kind, kind.id === 'diary' ? { title: `${fmt(T)} ${wday(T)}요일`, props: { date: T } } : { props: newProps(kind) })); setUI({ open: r.id }, true); };
@@ -168,7 +184,7 @@ export function KindPage({ id }: { id: string }) {
 
   return <>
     <div className="head"><div><h1>{name}</h1><div className="sub">{sub ? (host ? `${host.title || '제목 없음'}의 표, ` : '기록 안의 표, ') : ''}{base.length.toLocaleString('ko-KR')}{unit}{recs.length !== base.length ? `, 조건에 맞는 ${recs.length.toLocaleString('ko-KR')}${unit}` : ''}{method ? <Method k={method} /> : null}</div></div>
-      {sub ? <div className="tools">{host && !host.deleted ? <FavStar fav={{ t: 'table', kind: id, parent: host.id }} name={`${name} 표`} cls="btn sm" /> : null}{host && !host.deleted ? <button className="btn sm" onClick={() => openRec(host.id)}><Ico k="left" />{host.title || '제목 없음'} 열기</button> : null}</div> : know ? <div className="tools"><ParaSwitch on="know" /></div> : views.length > 1 ? <div className="tools"><Seg value={st.view} options={views.map(v => [v, v === 'ledger' ? '달마다' : VIEW_LABEL[v]])} onChange={v => upd({ view: v }, true)} /></div> : null}</div>
+      {sub ? <div className="tools">{views.length > 1 ? <Seg value={st.view} label="보기" options={views.map(v => [v, VIEW_LABEL[v]])} onChange={v => { if (v !== st.view) setSubTv({ v }); }} /> : null}{host && !host.deleted ? <FavStar fav={{ t: 'table', kind: id, parent: host.id }} name={`${name} 표`} cls="btn sm" /> : null}{host && !host.deleted ? <button className="btn sm" onClick={() => openRec(host.id)}><Ico k="left" />{host.title || '제목 없음'} 열기</button> : null}</div> : know ? <div className="tools"><ParaSwitch on="know" /></div> : views.length > 1 ? <div className="tools"><Seg value={st.view} options={views.map(v => [v, v === 'ledger' ? '달마다' : VIEW_LABEL[v]])} onChange={v => upd({ view: v }, true)} /></div> : null}</div>
     <div className="body">
       {id === 'note' ? <ZettelIntro /> : null}
       {/* 도구 줄 하나: 왼쪽은 보기 알약, 오른쪽은 필터와 그룹. 아이폰 폭에서는 한 줄로 이어 옆으로 넘기고, 그룹은 필터 창 안으로 들어간다 */}
@@ -185,7 +201,7 @@ export function KindPage({ id }: { id: string }) {
           <button ref={fbtn} className="tool" aria-expanded={fform} onClick={() => { setFform(!fform); setWords(false); setHand(false); }}>필터</button>
           {id === 'inbox' ? handBtn : null}
           {archived && (!agg || know) ? <button className="tool" onClick={() => upd({ filters: [...st!.filters, { key: 'para', op: 'is', value: ARCHIVE }] }, true)}>보관한 기록 {archived.toLocaleString('ko-KR')}건 보기</button> : null}
-          {board && selects.length > 1 ? <Select cls="tool" prefix="칸 기준" label="칸 기준" value={boardBy?.key} options={selects.map(p => [p.key, p.name] as [string, string])} onChange={v => upd({ boardBy: v || '' }, true)} /> : null}
+          {board && selects.length > 1 ? <Select cls="tool" prefix="칸 기준" label="칸 기준" value={boardBy?.key} options={selects.map(p => [p.key, p.name] as [string, string])} onChange={v => sub ? v && setSubTv({ by: v }) : upd({ boardBy: v || '' }, true)} /> : null}
           {!narrow && groupSel}
           <KindMore items={more} />
           {kind && !kind.builtin && kind.space !== 'work' && !sub ? <KindDelete kind={kind} n={base.length} /> : null}
@@ -204,11 +220,11 @@ export function KindPage({ id }: { id: string }) {
       {hand && id === 'inbox' ? <HandwritingAdd /> : null}
       {st.view === 'table' ? <Table recs={recs} cols={shown} every={every} kind={kind} groupBy={groupBy} sort={st.sort} onSort={onSort} onAddProp={kind ? () => { setPform(!pform); setWords(false); } : undefined} ru={ru} filters={st.filters} empty={emptyEl} cs={st.cs} onCols={cs => upd({ cs })} sel={kind || know ? sel : null} onSel={setSel} {...(know ? { cellOf: knowCell } : {})} {...(extra.length ? { aux: tableAux } : {})}
         {...(sub ? { unit: '줄', newLabel: '새 줄', ...(pid ? { onNew: () => addRow(id, pid) } : { noNew: true }) } : {})} />
-        : emptyEl && !own && (!board || boardBy) ? emptyEl
+        : emptyEl && !own && (!board || boardBy) && !(sub && pid && (board || st.view === 'calendar') && !base.length) ? emptyEl
         : st.view === 'wall' ? <Wall recs={recs} groupBy={groupBy} />
-        : st.view === 'board' ? <Board recs={recs} by={boardBy} />
+        : st.view === 'board' ? <Board recs={recs} by={boardBy} {...(sub ? { unit: '줄', info: (r: Rec) => rowInfo(kind!, r, [boardBy?.key || '']), ...(pid && boardBy ? { onNew: (v: string | null, t: string) => { addRow(id, pid, { title: t, props: v == null ? {} : { [boardBy.key]: v } }); } } : {}) } : {})} />
         : st.view === 'quad' && kind ? <Quad recs={recs} kind={kind} />
-        : st.view === 'calendar' ? <CalendarView recs={recs} kind={kind} />
+        : st.view === 'calendar' ? <CalendarView recs={recs} kind={kind} {...(tvNow ? { dateKey: tvNow.date, unit: '줄', ...(pid ? { onNew: (d: string, t: string) => { addRow(id, pid, { title: t, props: { [tvNow.date]: d } }); } } : {}) } : tv?.date && kind && dateProps(kind).some(p => p.key === tv.date) ? { dateKey: tv.date } : {})} />
         : st.view === 'photo' ? <PhotoView recs={recs} />
         : st.view === 'chores' ? <Chores recs={recs} />
         : st.view === 'ledger' ? <Ledger recs={recs} />
@@ -217,11 +233,11 @@ export function KindPage({ id }: { id: string }) {
         : st.view === 'graph' ? <LinkMap recs={recs} home={id} />
         : st.view === 'tray' ? <TrayBody />
         : st.view === 'week' ? <WeekView recs={base} />
-        : <ListView recs={recs} groupBy={groupBy} />}
+        : <ListView recs={recs} groupBy={groupBy} {...(sub && kind ? { info: (r: Rec) => rowInfo(kind, r), unit: '줄' } : {})} />}
       {st.view === 'table' && recs.length ? <p className="cal-leg">{know ? '메모, 스크랩, 자료실, 책을 한 표에 모았습니다. 연결 수, 받은 연결 수, 메모로 옮김, 다시 보기, 추가한 날은 기록과 관계를 바탕으로 계산하므로 직접 수정할 수 없습니다. 자료실의 유형 칸에는 형식이, 책의 읽기 상태 칸에는 상태가 표시됩니다. ' : ''}칸을 누르면 바로 편집할 수 있습니다.{props.some(p => p.type === 'rating') ? ' 별점은 누른 위치에 따라 매겨집니다.' : ''}{kind ? ' 표 오른쪽 위의 + 버튼으로 속성을 추가할 수 있습니다. 속성 이름 옆 화살표로 속성을 편집하거나 합계를 표시하고 칸을 숨길 수 있습니다. 속성 이름을 끌어 순서를 바꿀 수 있습니다.' : ''}{rollups.length ? ' 계산 칸의 숫자를 누르면 해당 숫자에 포함된 기록을 볼 수 있습니다.' : ''}</p> : null}
       {sel && kind && st.view === 'table' ? <BulkBar kind={kind} sel={sel} recs={recs} onSel={setSel} /> : null}
       {sel && knowKind && st.view === 'table' ? <BulkBar kind={knowKind} sel={sel} recs={recs} onSel={setSel} patchOf={(r, key, v) => knowPatch(r, S.kinds.get(r.kind), key, v)} /> : null}
-      {(st.view === 'wall' || st.view === 'list' || st.view === 'photo' || st.view === 'quad') && kind && !emptyEl && id !== 'ask' && id !== 'focus' ? (kind.id === 'recipe' || kind.id === 'dinner'
+      {(st.view === 'wall' || st.view === 'list' || st.view === 'photo' || st.view === 'quad') && kind && !emptyEl && id !== 'ask' && id !== 'focus' && !sub ? (kind.id === 'recipe' || kind.id === 'dinner'
         ? <button className="radd" onClick={() => { const r = addRec(kind.id, withTemplate(kind, kind.id === 'dinner' ? { props: { date: today(), state: '완료' } } : {})); setUI({ open: r.id }, true); }}><Ico k="plus" />{kind.id === 'recipe' ? '새 레시피' : '먹은 저녁 메뉴 추가'}</button>
         : <button className="radd" onClick={() => setUI({ cap: true })}><Ico k="plus" />빠른 입력으로 추가</button>) : null}
     </div>
@@ -232,7 +248,7 @@ export function KindPage({ id }: { id: string }) {
    적는 동안 기기 안에서 규칙으로 바로 알아듣고 해석한 결과를 먼저 보여 준다. 규칙이 못 알아들은 말은 서버가 켜져 있을 때 클로드에게 넘겨 해석만 받는다. */
 type Like = { id: string; name: string; props: Prop[]; views: ViewId[] };
 const sig = (d: Rollup) => JSON.stringify([d.from, d.link, d.fn, d.of || '', d.where || []]);
-function Words({ like, kind, base, now, view, onApply, onClose, pageId, cols }: { like: Like; kind: Kind | null; base: Rec[]; now: { filters: Filter[]; sort: Sort; group: string }; view: ViewId; onApply: (l: { filters: Filter[]; sort?: Sort | null; group?: string; view?: ViewId }) => void; onClose: () => void; pageId: string; cols?: ColState }) {
+function Words({ like, kind, base, now, view, onApply, onClose, pageId, cols }: { like: Like; kind: Kind | null; base: Rec[]; now: { filters: Filter[]; sort: Sort; group: string }; view: ViewId; onApply: (l: { filters: Filter[]; sort?: Sort | null; group?: string; view?: ViewId; by?: string }) => void; onClose: () => void; pageId: string; cols?: ColState }) {
   const sync = useSync(), [q, setQ] = useState(''), [nm, setNm] = useState(''), [ai, setAi] = useState<{ q: string; lens?: ParsedLens; roll?: ParsedRollups; error?: string } | null>(null), [busy, setBusy] = useState(false), ref = useRef<HTMLInputElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
   // 이미 쓴 태그와 이름: "민준이랑 간 여행"처럼 값만 말해도 알아듣게 한다
@@ -245,11 +261,11 @@ function Words({ like, kind, base, now, view, onApply, onClose, pageId, cols }: 
   const roll0 = useMemo(() => !fx && kind && q.trim() ? parseRollups(q, kind, kinds) : null, [q, kind, fx]), lens0 = useMemo(() => !fx && !roll0 && q.trim() ? parseLens(q, like, { today: T, values, recs: titled }) : null, [q, like, roll0, values, fx, titled]);
   const fromAi = ai?.q === q ? ai : null, roll = fromAi?.roll || (roll0 && !('error' in roll0) ? roll0 : null), rollErr = fromAi?.error || (roll0 && 'error' in roll0 ? roll0.error : ''), lens = fromAi?.lens || lens0;
   const parts = lens ? lensParts(lens, like.props, k => S.kinds.get(k)?.name, rid => S.recs.get(rid)?.title) : [], off = SAMPLE || sync === 'off';
-  const needAi = !fx && !!q.trim() && !fromAi && (roll0 ? 'error' in roll0 : !lens0 || lens0.unknown.length > 0);
+  const needAi = !fx && !!q.trim() && !fromAi && !lens0?.viewNo && (roll0 ? 'error' in roll0 : !lens0 || lens0.unknown.length > 0);
   const addFx = () => { if (!fx || !kind) return; if (editKind(kind.id, k => ({ ...k, formulas: [...(k.formulas || []), { key: newKey(k), name: fx.name, expr: fx.expr }] }), `${kind.name}에 수식 칸 ${josa(fx.name, '을')} 추가했습니다`)) { setQ(''); onClose(); if (view !== 'table') onApply({ ...now, view: 'table' }); } };
   const dropFx = (f: Formula) => { if (kind) editKind(kind.id, k => ({ ...k, formulas: (k.formulas || []).filter(x => x.key !== f.key) }), `수식 칸 ${josa(f.name, '을')} 삭제했습니다`); };
   const lists = prefsOf(S.settings).lenses, saved: Lens[] = lists[pageId] || [];
-  const save = () => { if (!lens) return; const name = (nm.trim() || lens.name || '새 보기').slice(0, 24), l: Lens = { id: 'u' + Date.now().toString(36), name, filters: lens.filters, sort: lens.sort, ...(lens.group ? { group: lens.group } : {}), ...(['table', 'wall', 'list'].includes(view) ? { view } : {}), ...(cols && view === 'table' && Object.keys(cols).length ? { cols } : {}) };
+  const save = () => { if (!lens) return; const vw = lens.view || view, name = (nm.trim() || lens.name || '새 보기').slice(0, 24), l: Lens = { id: 'u' + Date.now().toString(36), name, filters: lens.filters, sort: lens.sort, ...(lens.group ? { group: lens.group } : {}), ...(['table', 'wall', 'list', 'board', 'calendar'].includes(vw) ? { view: vw } : {}), ...(cols && vw === 'table' && Object.keys(cols).length ? { cols } : {}) };
     saveSettings({ lenses: { ...lists, [pageId]: [...saved.filter(x => x.name !== name), l] } }); onApply(l); showToast(`${name} 보기를 저장했습니다`); setQ(''); setNm(''); onClose(); };
   const addRoll = () => { if (!roll) return; const host = S.kinds.get(roll.host.id) || roll.host, have = new Set((host.rollups || []).map(sig)), fresh = roll.defs.filter(d => !have.has(sig(d)));
     if (!fresh.length) { showToast('같은 계산 칸이 이미 있습니다'); return; }
@@ -268,16 +284,17 @@ function Words({ like, kind, base, now, view, onApply, onClose, pageId, cols }: 
   const exs = useMemo(() => { const src = kinds.find(k => !k.hidden && k.props.some(p => p.from === like.id || (p.type === 'rel' && p.to === like.id))); const num = like.props.find(p => p.type === 'number' && p.key !== 'year'); return [...lensExamples(like, values), ...(src ? [`${like.name}마다 남은 ${src.name} 수`] : like.id === 'trip' ? ['여행마다 그 기간의 지출 합계'] : []), ...(num && kind ? [`${num.name.replace(/\([^)]*\)/g, '')} 곱하기 1.1`] : [])].slice(0, 4); }, [like, values]);
   return <div className="form col words">
     <input ref={ref} className="kin" type="text" autoComplete="off" value={q} aria-label="말로 만들기" placeholder={`예: ${exs[0] || '올해 것만 최신순으로'}`} onChange={e => setQ(e.target.value)}
-      onKeyDown={e => { if (isComposing(e)) return; if (e.key === 'Enter') { e.preventDefault(); if (fx) addFx(); else if (roll) addRoll(); else if (lens) { onApply({ ...lens, sort: lens.sort }); onClose(); } else if (needAi && !off) askClaude(); } else if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }} />
+      onKeyDown={e => { if (isComposing(e)) return; if (e.key === 'Enter') { e.preventDefault(); if (fx) addFx(); else if (roll) addRoll(); else if (lens && !lens.viewNo) { onApply({ ...lens, sort: lens.sort }); onClose(); } else if (needAi && !off) askClaude(); } else if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }} />
     {!q.trim() ? <div className="wex"><span className="note-ex">보기나 계산 칸을 말로 입력하면 만들기 전에 해석한 결과를 보여 줍니다. 눌러서 입력</span>{exs.map(x => <button key={x} className="tool" onClick={() => { setQ(x); ref.current?.focus(); }}>{x}</button>)}</div> : null}
     {q.trim() ? <div className="kpv wpv" aria-live="polite">
       {fx && kind ? <><b>{kind.name}의 수식 칸</b><span className="pchip">{fx.name}<small>{exprText(fx.expr, kind.props)}</small></span></>
         : roll ? <><b>{roll.host.name}의 계산 칸</b>{roll.defs.map(d => <span key={d.key} className="pchip">{d.name}<small>{rollupText(d, roll.host, S.kinds)}</small></span>)}</>
+        : lens?.viewNo ? <span className="note-ex">{VIEW_LABEL[lens.viewNo]} 보기는 이 종류에서 사용할 수 없습니다.</span>
         : lens ? <><b>보기</b>{parts.map(x => <span key={x} className="pchip">{x}</span>)}{lens.unknown.length ? <span className="wun">알아듣지 못한 말: {lens.unknown.join(', ')}</span> : null}</>
         : <span className="note-ex">{rollErr || '아직 이해하지 못했습니다. "올해", "별점 높은 순", "상태별로"처럼 속성 이름과 조건을 입력해 보세요.'}</span>}
       {fromAi && !fromAi.error ? <span className="note-ex">클로드가 해석했습니다.</span> : null}</div> : null}
     {q.trim() ? <div className="btns">
-      {fx ? <button className="btn p" onClick={addFx}>수식 칸 추가</button> : roll ? <button className="btn p" onClick={addRoll}>계산 칸 추가</button> : lens ? <>
+      {fx ? <button className="btn p" onClick={addFx}>수식 칸 추가</button> : roll ? <button className="btn p" onClick={addRoll}>계산 칸 추가</button> : lens && !lens.viewNo ? <>
         <button className="btn p" onClick={() => { onApply({ ...lens }); onClose(); }}>적용</button>
         <input className="cin wnm" type="text" key={lens.name} defaultValue={lens.name} aria-label="보기 이름" placeholder="보기 이름" onChange={e => setNm(e.target.value)} onKeyDown={e => { if (!isComposing(e) && e.key === 'Enter') save(); }} />
         <button className="btn" onClick={save}>보기로 저장</button></> : null}

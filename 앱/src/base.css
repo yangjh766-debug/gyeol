@@ -177,6 +177,13 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .empty b{font-size:calc(16px*var(--fz));font-weight:600;line-height:1.4;color:var(--ink)}
 .empty p{font-size:calc(14px*var(--fz));line-height:1.65;color:var(--ink-3)}
 .empty .btn{margin-top:11px}
+/* 화면 오류 막이(Crash.tsx): 그 자리에만 안내를 보인다. 떠 있는 창에서 난 오류는 가운데에 띄운다 */
+.crash{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:28px 20px;max-width:60ch;color:var(--ink-3)}
+.crash b{font-size:calc(16px*var(--fz));font-weight:600;line-height:1.4;color:var(--ink)}
+.crash p{font-size:calc(14px*var(--fz));line-height:1.65}
+.crash-b{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.crash code{font-size:calc(12px*var(--fz));line-height:1.5;word-break:break-all;opacity:.8}
+.crash.float{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:90;width:min(92vw,460px);background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow-pop)}
 /* 빈 자리에는 표식과 같은 발자취 점을 옅게 찍어 둔다 */
 .empty::before{content:"";display:block;width:58px;height:26px;margin-bottom:9px;opacity:.5;background:radial-gradient(circle at 4px 22px,var(--accent) 0 2px,transparent 2.6px),radial-gradient(circle at 17px 16px,var(--accent) 0 3px,transparent 3.6px),radial-gradient(circle at 33px 11px,var(--accent) 0 4px,transparent 4.6px),radial-gradient(circle at 51px 6px,var(--accent) 0 5.4px,transparent 6px)}
 .cal-leg{margin-top:16px;font-size:calc(12.5px*var(--fz));color:var(--ink-3);max-width:76ch}

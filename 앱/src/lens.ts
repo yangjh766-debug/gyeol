@@ -1,6 +1,6 @@
 // 보기: 필터와 정렬과 그룹을 묶어 이름을 붙인 것. 속성 유형을 보고 알아서 만드는 보기, 말로 적은 것을 규칙으로 알아듣는 일,
 // 규칙이 못 알아들은 말을 클로드에게 넘길 때의 지시문과 답 검사를 맡는다. 화면과 떨어진 계산이라 logic.test.ts로 시험하고 서버도 함께 쓴다.
-import { Filter, Kind, Op, Prop, TITLE, ViewId } from './model';
+import { Filter, Kind, Op, Prop, TITLE, VIEW_LABEL, ViewId } from './model';
 import { doneOption, filterLabel, isPeriod, orGroup, PERIODS, REL_KEY, Sort, sortLabel } from './query';
 import type { ColState } from './columns';
 
@@ -53,15 +53,28 @@ export function autoLenses(k: KindLike): Lens[] {
 export const sameLens = (a: { filters: Filter[]; sort?: Sort | null; group?: string }, b: { filters: Filter[]; sort?: Sort | null; group?: string }, def: Sort): boolean =>
   JSON.stringify(a.filters) === JSON.stringify(b.filters) && JSON.stringify(a.sort || def) === JSON.stringify(b.sort || def) && (a.group || '') === (b.group || '');
 // 보기의 조건을 화면에 적는 말
-export function lensParts(l: { filters: Filter[]; sort?: Sort | null; group?: string }, props: Prop[], kindName?: (id: string) => string | undefined, recTitle?: (id: string) => string | undefined): string[] {
-  const all = [TITLE, ...props], g = props.find(p => p.key === l.group);
-  return [...l.filters.map(f => filterLabel(f, all, kindName, recTitle)), ...(l.sort ? [sortLabel(l.sort, all)] : []), ...(g ? [`${g.name}별 그룹`] : [])].filter(Boolean);
+// view, by, date가 있으면(말로 정한 보기) 맨 앞에 "칸반(상태별)", "캘린더(마감일 기준)"처럼 적는다
+export function lensParts(l: { filters: Filter[]; sort?: Sort | null; group?: string; view?: ViewId; by?: string; date?: string }, props: Prop[], kindName?: (id: string) => string | undefined, recTitle?: (id: string) => string | undefined): string[] {
+  const all = [TITLE, ...props], g = props.find(p => p.key === l.group), by = props.find(p => p.key === l.by), dt = props.find(p => p.key === l.date);
+  const vw = l.view ? VIEW_LABEL[l.view] + (l.view === 'board' && by ? `(${by.name}별)` : l.view === 'calendar' && dt ? `(${dt.name} 기준)` : '') : by ? `칸반 기준: ${by.name}` : dt ? `캘린더 날짜 칸: ${dt.name}` : '';
+  return [...(vw ? [vw] : []), ...l.filters.map(f => filterLabel(f, all, kindName, recTitle)), ...(l.sort ? [sortLabel(l.sort, all)] : []), ...(g ? [`${g.name}별 그룹`] : [])].filter(Boolean);
 }
 
 /* ---------- 말로 보기 만들기 ----------
    "올해 본 영화만 별점 높은 순으로", "기한 지난 것만", "동행이 민준인 여행을 최근 순으로"처럼 적은 말을 규칙으로 알아듣는다.
    알아들은 자리는 글에서 지워 나가고, 끝까지 남은 말은 못 알아들은 것(unknown)으로 돌려준다. */
-export interface ParsedLens { filters: Filter[]; sort: Sort | null; group: string; name: string; unknown: string[] }
+// view, by, date: 말에 보기 이름이 있을 때(칸반, 캘린더, 리스트 따위)의 보기와 칸반을 나누는 칸과 캘린더의 날짜 칸. viewNo: 말한 보기를 이 표에서 쓸 수 없을 때 그 보기
+export interface ParsedLens { filters: Filter[]; sort: Sort | null; group: string; name: string; unknown: string[]; view?: ViewId; by?: string; date?: string; viewNo?: ViewId }
+// 말로 바꿀 수 있는 보기(전용 화면은 뺀다)
+export const WORD_VIEWS: ViewId[] = ['table', 'board', 'calendar', 'list', 'wall', 'quad'];
+// 보기 이름. 표, 리스트, 목록은 "표로", "목록으로", "리스트 보기"처럼 로나 보기가 붙을 때만 보기로 본다(발표, 항목 목록 같은 말과 헷갈리지 않게).
+// 끝말(으로 보여 줘)을 떼기 전에 이런 말을 "표뷰"처럼 한 낱말로 바꿔 둔다(LIST_TABLE)
+const VIEW_RE: [ViewId, string][] = [
+  ['board', '칸반(?:\\s*보드)?'], ['calendar', '캘린더|달력'], ['wall', '갤러리'], ['quad', '매트릭스|사분면'],
+  ['list', '(?:^|\\s)(?:리스트|목록)뷰'], ['table', '(?:^|\\s)표뷰'],
+];
+const LIST_TABLE = /(^|\s)(표|리스트|목록)\s*(?:(?:보기|뷰|형태|형식)\s*(?:으로|로)?|으로|로)(?![가-힣])/g;
+const VIEW_TAIL = '(?:\\s*(?:보기|뷰|형태|형식|화면))?(?:으로|로|에서|을|를|이|가|은|는|에)?(?![가-힣])';
 const NUMW: Record<string, number> = { 하나: 1, 한: 1, 둘: 2, 두: 2, 셋: 3, 세: 3, 넷: 4, 네: 4, 다섯: 5 };
 const NUM = '(\\d[\\d,]*(?:\\.\\d+)?|다섯|넷|네|셋|세|둘|두|하나|한)';
 const DESC = '높은|큰|많은|비싼|긴|늦은|최근|최신|새로운|내림차', ASC = '낮은|작은|적은|싼|짧은|빠른|이른|오래된|옛날|오름차|가나다';
@@ -88,9 +101,11 @@ export function parseLens(raw: string, k: KindLike, o: { today: string; values?:
   if (branches.some(b => b.length !== 1)) return fail();
   const filters: Filter[] = [], seen = new Set<string>(), push = (f: Filter) => { const id = JSON.stringify(f); if (!seen.has(id)) { seen.add(id); filters.push(f); } };
   [...ps.flatMap(p => p!.filters.filter(scope)), ...extra].forEach(push); push(orGroup(branches.map(b => b[0])));
-  return { filters, sort: ps.find(p => p!.sort)?.sort || null, group: ps.find(p => p!.group)?.group || '', name: raw.trim().replace(/[.!?]+$/, '').replace(TAIL, '').trim().slice(0, 24), unknown: [...new Set(ps.flatMap(p => p!.unknown))] };
+  const vw = whole ? { ...(whole.view ? { view: whole.view } : {}), ...(whole.by ? { by: whole.by } : {}), ...(whole.date ? { date: whole.date } : {}), ...(whole.viewNo ? { viewNo: whole.viewNo } : {}) } : {};
+  return { filters, sort: ps.find(p => p!.sort)?.sort || null, group: ps.find(p => p!.group)?.group || '', name: raw.trim().replace(/[.!?]+$/, '').replace(TAIL, '').trim().slice(0, 24), unknown: [...new Set(ps.flatMap(p => p!.unknown))], ...vw };
 }
 function parseOne(raw: string, k: KindLike, o: { today: string; values?: Record<string, string[]>; recs?: { id: string; title: string }[] }): ParsedLens | null {
+  const raw0 = raw, vs = (k.views || []).filter(v => WORD_VIEWS.includes(v)); if (vs.length) raw = raw.replace(LIST_TABLE, '$1$2뷰 ');
   let t = ' ' + raw.trim().replace(/[!?~·]+/g, ' ').replace(/([^\d])[.,]+/g, '$1 ').replace(/[.,]+(?=[^\d]|$)/g, ' ').replace(TAIL, '') + ' '; // 4.5와 9,000의 점과 쉼표는 남긴다
   if (!t.trim()) return null;
   const props = k.props, st = statusOf(k), date = dateOf(k), rating = ratingOf(k), amount = amountOf(k), Y = Number(o.today.slice(0, 4));
@@ -102,7 +117,14 @@ function parseOne(raw: string, k: KindLike, o: { today: string; values?: Record<
   const names = (p: Prop): string[] => [...new Set([p.name, bare(p.name), ...(p.type === 'rating' ? ['별점', '평점'] : []), ...(p === amount ? ['금액', '가격', '비용'] : []), ...(p === date ? ['날짜'] : []), ...(p.key === 'title' ? ['제목', '이름'] : [])])].filter(Boolean).sort((a, b) => b.length - a.length);
   const alt = (p: Prop) => names(p).map(esc).join('|');
   const all = [TITLE, ...props.filter(p => p.key !== 'kind')];
-  const END = '(?:\\s*(?:상태|중))?(?:인|한|된|이고|하고|이며)?(?:\\s*(?:것|거))?(?:만|들|도|은|는|이|가|을|를|과|와|의|으로|로)?(?![가-힣])', NOT = '(?:이|가)?\\s*(?:아닌|말고|빼고|제외(?:하고|한)?)(?![가-힣])';
+  const END = '(?:\\s*(?:상태|중))?(?:인|한|된|이고|하고|이며)?(?:\\s*(?:것|거))?(?:만|들|도|은|는|이|가|을|를|과|와|의|으로|로)?(?![가-힣])', NOT = '(?:(?:이|가)?\\s*(?:아닌|말고|빼고|제외(?:하고|한)?)|\\s*안\\s*(?:된|한)|\\s*(?:되|하)지\\s*않은)(?![가-힣])';
+
+  // 보기: "칸반으로", "상태별 칸반", "날짜로 캘린더", "리스트로". 그 종류에서 쓸 수 있는 보기(k.views)만 받고, 쓸 수 없는 보기는 viewNo로 알린다.
+  // 칸반은 나눌 선택 칸("상태별", "담당 기준으로"), 캘린더는 쓸 날짜 칸("마감일로", "날짜 기준")을 함께 읽는다
+  let view: ViewId | undefined, viewNo: ViewId | undefined, by = '', dk = '';
+  if (vs.length) for (const [v, head] of VIEW_RE) { if (!cut(new RegExp(`(?:${head})${VIEW_TAIL}`))) continue; if (vs.includes(v)) view = v; else viewNo = v; break; }
+  if (view === 'board') for (const p of props.filter(x => x.type === 'select' && x.key !== 'kind')) if (cut(new RegExp(`(?:${alt(p)})\\s*(?:별로?|기준(?:으로)?|(?:으로|로)\\s*(?:나눈|나눠서?|나누어서?))(?![가-힣])`))) { by = p.key; break; }
+  if (view === 'calendar') for (const p of props.filter(x => x.type === 'date')) if (cut(new RegExp(`(?:${alt(p)})\\s*(?:별로?|기준(?:으로)?|으로|로)(?![가-힣])`))) { dk = p.key; break; }
 
   // 0. 관계: "11월 결산과 이어진", "관계가 없는 것". 제목이 날짜나 선택지로 읽히지 않게 가장 먼저 본다. 제목은 관계 말 바로 앞에 붙은 가장 긴 것을 고른다
   { const m = t.match(/\s*(?:과|와|에)\s*(?:이어진|연결된|관련된|관계된|속한)(?:\s*(?:것|거))?(?:만|들)?(?![가-힣])/);
@@ -206,8 +228,10 @@ function parseOne(raw: string, k: KindLike, o: { today: string; values?: Record<
 
   // 남은 말에서 조사와 군말을 걷어 낸다
   const unknown = t.split(/\s+/).map(w => w.replace(/^(그리고|중에서?|중|모두|전부|전체|좀|그냥|내가|나는|그)$/, '').replace(/^(것|거|일|기록|목록|리스트|순서|순|정렬|필터|보기|조건)?(들)?(만|을|를|은|는|이|가|의|에서|에|도|으로|로|인|한)?$/, '')).filter(Boolean);
-  if (!filters.length && !sort && !group) return null;
-  return { filters, sort, group, name: raw.trim().replace(/[.!?]+$/, '').replace(TAIL, '').trim().slice(0, 24), unknown };
+  // 칸반과 캘린더에는 그룹이 없다: "상태별로 칸반"의 상태별은 나누는 칸, "마감일별 캘린더"의 마감일은 날짜 칸으로 읽는다
+  if ((view === 'board' || view === 'calendar') && group) { const gp = props.find(p => p.key === group); if (view === 'board' && !by && gp?.type === 'select') by = group; if (view === 'calendar' && !dk && gp?.type === 'date') dk = group; group = ''; }
+  if (!filters.length && !sort && !group && !view && !viewNo) return null;
+  return { filters, sort, group, name: raw0.trim().replace(/[.!?]+$/, '').replace(TAIL, '').trim().slice(0, 24), unknown, ...(view ? { view } : {}), ...(by ? { by } : {}), ...(dk ? { date: dk } : {}), ...(viewNo ? { viewNo } : {}) };
 }
 
 // 종류에 맞춰 보여 주는 입력 예시
@@ -229,6 +253,9 @@ export function lensExamples(k: KindLike, values: Record<string, string[]> = {})
    클로드는 도구 없이 해석 결과(JSON)만 돌려주고, 서버가 아래 checkLens로 검사한 것만 화면에 보낸다. 기록은 읽지도 고치지도 않는다. */
 export function lensPrompt(text: string, k: KindLike, today: string, values: Record<string, string[]> = {}): string {
   const props = [TITLE, ...k.props].map(p => `- ${p.name} (${p.type}${p.options?.length ? `, 선택지: ${p.options.slice(0, 40).join(' / ')}` : ''}${values[p.key]?.length ? `, 쓰인 값: ${values[p.key].slice(0, 30).join(' / ')}` : ''})`).join('\n');
+  // 보기를 고를 수 있는 표(기록 안의 표, 보기가 여럿인 종류)에서는 보기 이름과 칸반을 나누는 칸, 캘린더의 날짜 칸도 해석하게 한다
+  const vs = (k.views || []).filter(v => WORD_VIEWS.includes(v)), withView = vs.length > 1;
+  const viewLine = withView ? `\n보기를 바꾸라는 말(칸반으로, 캘린더로 따위)이 있으면 "보기"에 다음 가운데 하나를 적고, 없으면 ""로 둔다: ${vs.map(v => VIEW_LABEL[v]).join(', ')}. 칸반을 어느 칸으로 나눌지 말했으면 "나누는칸"에 select 속성 이름 하나를, 캘린더에 쓸 날짜 칸을 말했으면 "날짜칸"에 date 속성 이름 하나를 적는다. 보기를 바꾸는 말은 필터나 그룹으로 옮기지 않는다. 쓸 수 없는 보기는 "못알아들음"에 적는다.` : '';
   return `개인 기록 앱의 "${k.name}" 표에 걸 보기를 만든다. 사용자가 적은 말을 필터, 정렬, 그룹으로 해석해 JSON 하나만 출력한다. 도구를 쓰지 않는다. 오늘은 ${today}이다.
 속성(이름, 유형):
 ${props}
@@ -237,8 +264,8 @@ date의 값은 다음 가운데 하나다: ${PERIODS.map(p => `${p[0]}(${p[1]})`
 select에서 "완료한 것"은 값 "@done"(마지막 선택지), "남은 것"은 not과 "@done"으로 적는다. rel(다른 기록을 가리키는 관계)에는 none과 any만 쓴다.
 필터는 모두 맞아야 한다(그리고). 조건 가운데 하나만 맞아도 되는 것은 필터 목록에 {"또는": [필터, 필터]}로 묶어 넣는다. 또는 안에 또는을 다시 넣지 않는다.
 정렬의 dir은 큰 것과 최근 것이 먼저면 -1, 작은 것과 오래된 것이 먼저면 1이다. 그룹은 select, rating, date, check 유형의 속성 이름 하나다.
-속성 이름은 위 목록의 것만 쓴다. 해석할 수 없는 말은 지어내지 말고 "못알아들음"에 그대로 적는다.
-출력 모양: {"이름": "보기 이름(20자 이내)", "필터": [{"속성": "속성 이름", "조건": "op", "값": "값"}, {"또는": [{"속성": "속성 이름", "조건": "op", "값": "값"}]}], "정렬": {"속성": "속성 이름", "dir": -1} 또는 null, "그룹": "속성 이름" 또는 "", "못알아들음": []}
+속성 이름은 위 목록의 것만 쓴다. 해석할 수 없는 말은 지어내지 말고 "못알아들음"에 그대로 적는다.${viewLine}
+출력 모양: {"이름": "보기 이름(20자 이내)", "필터": [{"속성": "속성 이름", "조건": "op", "값": "값"}, {"또는": [{"속성": "속성 이름", "조건": "op", "값": "값"}]}], "정렬": {"속성": "속성 이름", "dir": -1} 또는 null, "그룹": "속성 이름" 또는 "",${withView ? ' "보기": "", "나누는칸": "", "날짜칸": "",' : ''} "못알아들음": []}
 사용자가 적은 말: ${text.slice(0, 300)}`;
 }
 const OPS_OF: Record<string, Op[]> = { text: ['has'], tags: ['has'], number: ['gte', 'lte'], rating: ['gte', 'lte'], select: ['is', 'not'], date: ['in'], check: ['on', 'off'], rel: [] };
@@ -258,7 +285,14 @@ export function checkLens(a: any, k: KindLike): ParsedLens | { error: string } {
     if (Array.isArray(f?.또는)) { const subs = f.또는.slice(0, 6).filter((x: any) => !Array.isArray(x?.또는)).map(one).filter((x: Filter | null): x is Filter => !!x); if (subs.length) filters.push(orGroup(subs)); continue; } // 한 단계까지만 묶는다
     const x = one(f); if (x) filters.push(x);
   }
-  const sp = find(a.정렬?.속성), sort: Sort | null = sp ? { key: sp.key, dir: Number(a.정렬.dir) > 0 ? 1 : -1 } : null, gp = find(a.그룹), group = gp && ['select', 'rating', 'date', 'check'].includes(gp.type) ? gp.key : '';
-  if (!filters.length && !sort && !group) return { error: unknown.length ? `이해하지 못한 말: ${unknown.join(', ')}` : '보기를 만들 조건을 찾지 못했습니다' };
-  return { filters, sort, group, name: String(a.이름 || '').trim().slice(0, 24), unknown };
+  const sp = find(a.정렬?.속성), sort: Sort | null = sp ? { key: sp.key, dir: Number(a.정렬.dir) > 0 ? 1 : -1 } : null, gp = find(a.그룹);
+  let group = gp && ['select', 'rating', 'date', 'check'].includes(gp.type) ? gp.key : '';
+  // 보기: 그 표에서 쓸 수 있는 보기(k.views)의 이름만 받는다. 나누는 칸은 선택 속성, 날짜 칸은 날짜 속성만
+  const vs = (k.views || []).filter(v => WORD_VIEWS.includes(v)), vw = a.보기 == null ? '' : String(a.보기).trim(), view = vw ? vs.find(v => VIEW_LABEL[v] === vw || v === vw) : undefined;
+  if (vw && !view) unknown.push(`보기 ${vw}`);
+  const bp = a.나누는칸 ? find(a.나누는칸) : undefined, by = bp?.type === 'select' && bp.key !== 'kind' ? bp.key : '', dp = a.날짜칸 ? find(a.날짜칸) : undefined, date = dp?.type === 'date' ? dp.key : '';
+  if (a.나누는칸 && !by) unknown.push(`나누는 칸 ${a.나누는칸}`); if (a.날짜칸 && !date) unknown.push(`날짜 칸 ${a.날짜칸}`);
+  if (view === 'board' || view === 'calendar') group = '';
+  if (!filters.length && !sort && !group && !view && !by && !date) return { error: unknown.length ? `이해하지 못한 말: ${unknown.join(', ')}` : '보기를 만들 조건을 찾지 못했습니다' };
+  return { filters, sort, group, name: String(a.이름 || '').trim().slice(0, 24), unknown, ...(view ? { view } : {}), ...(by ? { by } : {}), ...(date ? { date } : {}) };
 }

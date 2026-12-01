@@ -352,11 +352,12 @@ export function moveTable(parentId: string, entry: string, dir: -1 | 1) {
   [l[i], l[j]] = [l[j], l[i]]; patchRec(parentId, { props: { [TABLES]: l } }, { undo: true });
 }
 // 종류 정의를 고친다(schema.ts의 계산 결과). 잘못된 요청이면 이유를 알리고 거짓을 돌려준다. 실행 취소하면 고치기 전의 정의로 돌아간다(기록의 값은 처음부터 건드리지 않는다)
-export function editKind(id: string, f: (k: Kind) => Edit, msg?: string): boolean {
+// also: 실행 취소할 때 함께 되돌릴 것(기록 안의 표의 보기 설정을 말로 바꾸면 이 기기의 필터와 정렬도 함께 돌린다)
+export function editKind(id: string, f: (k: Kind) => Edit, msg?: string, also?: () => void): boolean {
   const o = S.kinds.get(id); if (!o) return false;
   const n = f(o); if ('error' in n) { showToast(n.error); return false; }
   if (n === o) return true;
-  keepKind(id); saveKind(n); pushUndo(() => saveKind({ ...o }));
+  keepKind(id); saveKind(n); pushUndo(() => { saveKind({ ...o }); also?.(); });
   if (msg) showToast(msg, true);
   return true;
 }

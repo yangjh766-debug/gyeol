@@ -3513,26 +3513,151 @@ describe('캘린더의 주와 일 시간표', () => {
     expect(timeMovable(itemsOf(rec({ kind: 'todo', props: { date: T } }), K('todo'), 'home')[0])).toBe(false);
   });
 });
-describe('메뉴: 일정은 생활 묶음을 따라 보이고 가계부는 생활 묶음으로', () => {
-  it('생활 쪽 종류를 하나라도 켜 둔 사람에게는 일정이 보이고, 하나도 없으면 숨긴다. 직접 켜고 끈 것이 앞선다', () => {
+describe('메뉴: 일정은 매일 묶음에서 할 일을 따라 보이고 가계부는 생활 묶음으로', () => {
+  it('할 일을 켜 둔 사람에게는 일정이 보이고, 할 일을 꺼 두었으면 숨긴다. 직접 켜고 끈 것이 앞선다', () => {
     const p = (hidden: string[], shown: string[] = []) => ({ hidden, shown });
-    expect(MENU_FOLLOW.event).toEqual(['chore', 'workout', 'trip']);
-    expect(menuHid(p([]), 'event')).toBe(false); expect(menuHid(p(['chore', 'workout']), 'event')).toBe(false);
-    expect(menuHid(p(['chore', 'workout', 'trip']), 'event')).toBe(true); expect(menuHid(p(['chore', 'workout', 'trip'], ['event']), 'event')).toBe(false);
+    expect(MENU_FOLLOW.event).toEqual(['todo']);
+    expect(menuHid(p([]), 'event')).toBe(false); expect(menuHid(p(['chore', 'workout', 'trip']), 'event')).toBe(false);
+    expect(menuHid(p(['todo']), 'event')).toBe(true); expect(menuHid(p(['todo'], ['event']), 'event')).toBe(false);
     expect(menuHid(p(['event']), 'event')).toBe(true);
-    const on = menuPat(p(['chore', 'workout', 'trip']), 'event', true); expect(menuHid({ ...on, shown: on.shown! }, 'event')).toBe(false);
+    const on = menuPat(p(['todo']), 'event', true); expect(menuHid({ ...on, shown: on.shown! }, 'event')).toBe(false);
     const off = menuPat(p([], ['event']), 'event', false); expect(menuHid({ hidden: off.hidden, shown: off.shown! }, 'event')).toBe(true);
     expect(BUNDLES.find(b => b.id === 'event')?.name).toBe('일정과 약속'); expect(DEFAULT_PICKS).not.toContain('event');
     expect(hiddenFor(DEFAULT_PICKS, [])).toContain('event');
   });
-  it('일정과 가계부는 생활 묶음이고, 정해 둔 메뉴 순서가 있어도 새로 생긴 일정은 묶음의 맨 끝이 아닌 제자리에 들어온다', () => {
-    expect(K('event').group).toBe('생활'); expect(K('money').group).toBe('생활');
-    const ids = builtinKinds().map(k => k.id), life = (order: string[]) => sortByOrder(builtinKinds(), order).filter(k => k.group === '생활').map(k => k.id);
-    expect(life([])).toEqual(['event', 'money', 'chore', 'workout', 'trip']);
+  it('일정은 매일 묶음의 할 일 뒤, 가계부는 생활 묶음이고, 정해 둔 메뉴 순서가 있어도 새로 생긴 일정은 묶음의 맨 끝이 아닌 제자리에 들어온다', () => {
+    expect(K('event').group).toBe('매일'); expect(K('money').group).toBe('생활');
+    const ids = builtinKinds().map(k => k.id), grp = (g: string) => (order: string[]) => sortByOrder(builtinKinds(), order).filter(k => k.group === g).map(k => k.id), life = grp('생활'), daily = grp('매일');
+    expect(life([])).toEqual(['money', 'chore', 'workout', 'trip']); expect(daily([]).slice(0, 4)).toEqual(['diary', 'todo', 'event', 'focus']);
     const saved = ids.filter(id => id !== 'event'); // 일정이 생기기 전에 저장된 순서
-    expect(life(saved)).toEqual(['event', 'money', 'chore', 'workout', 'trip']);
-    expect(life(['trip', ...saved.filter(x => x !== 'trip')])).toEqual(['trip', 'event', 'money', 'chore', 'workout']); // 사용자가 정한 차례는 지킨다
+    expect(daily(saved).slice(0, 4)).toEqual(['diary', 'todo', 'event', 'focus']); expect(life(saved)).toEqual(['money', 'chore', 'workout', 'trip']);
+    expect(daily(['todo', ...saved.filter(x => x !== 'todo')]).slice(0, 3)).toEqual(['todo', 'diary', 'event']); // 사용자가 정한 차례는 지키고, 일정은 원래 차례에서 앞에 있던 종류(일기, 할 일)의 뒤에 들어온다
+    expect(mergeBuiltin({ ...K('event'), group: '생활' }, K('event')).group).toBe('매일'); // 생활 묶음으로 저장된 일정도 새 판의 매일 묶음을 따른다
     expect(mergeBuiltin({ ...K('money'), group: '매일' }, K('money')).group).toBe('생활'); // 저장된 기본 종류의 묶음은 새 판을 따른다
     expect(tabsFor(builtinKinds().map(k => k.id))).toEqual(['k/diary', 'k/todo', 'k/money']); // 아이폰 탭 막대의 가계부는 그대로
+  });
+});
+
+describe('기록 안의 표의 보기(칸반, 캘린더, 리스트)와 말로 부탁하기', async () => {
+  const T = await import('./tview'), R = await import('./rectable'), L = await import('./lens');
+  // 지어낸 표: 항목 목록(날짜, 금액, 상태, 메모)과 빈 표
+  const items: Kind = { ...R.newTableKind('항목 목록', R.TABLE_TPLS[1].props, 1000), id: 'tbi' }, blank: Kind = { ...R.newTableKind('빈 표', [{ key: 'c1', name: '메모', type: 'text' }], 1001), id: 'tbb' };
+  const like = (k: Kind, views = T.tableViews(k, false)) => ({ id: k.id, name: k.name, props: k.props, views });
+  const P = (t: string, k = items) => L.parseLens(t, like(k), { today: '2026-12-01' });
+  it('쓸 수 있는 보기: 칸반은 선택 칸, 캘린더는 날짜 칸, 갤러리는 사진이 있을 때', () => {
+    expect(T.tableViews(items, false)).toEqual(['table', 'board', 'calendar', 'list']);
+    expect(T.tableViews(items, true)).toEqual(['table', 'board', 'calendar', 'list', 'wall']);
+    expect(T.tableViews(blank, false)).toEqual(['table', 'list']);
+  });
+  it('칸반을 나눌 칸은 상태가 먼저, 캘린더의 날짜 칸은 키가 date인 칸이 먼저', () => {
+    const two: Kind = { ...items, props: [{ key: 'kind2', name: '분류', type: 'select', options: ['가', '나'] }, ...items.props, { key: 'due', name: '마감일', type: 'date' }] };
+    expect(T.defaultBy(two)).toBe('status'); expect(T.defaultDate(two)).toBe('date');
+    expect(T.defaultBy({ props: [{ key: 'c2', name: '분류', type: 'select', options: ['가'] }] })).toBe('c2'); expect(T.defaultDate({ props: [{ key: 'c3', name: '마감일', type: 'date' }] })).toBe('c3');
+    expect(T.tvOf(items, T.tableViews(items, false))).toEqual({ v: 'table', by: 'status', date: 'date' });
+    // 저장된 보기를 쓸 수 없으면 표로, 없는 칸이면 기본 칸으로
+    expect(T.tvOf({ ...items, tv: { v: 'wall', by: 'nope', at: 1 } }, T.tableViews(items, false))).toEqual({ v: 'table', by: 'status', date: 'date' });
+    expect(T.tvOf({ ...blank, tv: { v: 'board', at: 1 } }, T.tableViews(blank, false)).v).toBe('table');
+  });
+  it('보기 설정의 저장 값: 보기와 칸은 at, 말로 정한 정렬과 필터는 lat을 찍고 lens는 통째로 바꾼다', () => {
+    const a = T.withTv(items, { v: 'board', by: 'status' }, 10);
+    expect(a.tv).toEqual({ v: 'board', by: 'status', at: 10 }); expect(items.tv).toBeUndefined();
+    const b = T.withTv(a, { lens: { filters: [{ key: 'status', op: 'not', value: '@done' }], sort: { key: 'amount', dir: -1 } } }, 20);
+    expect(b.tv).toMatchObject({ v: 'board', by: 'status', at: 10, lat: 20, sort: { key: 'amount', dir: -1 } });
+    const c = T.withTv(b, { lens: { filters: [] } }, 30); expect(c.tv!.sort).toBeUndefined(); expect(c.tv!.filters).toEqual([]); expect(c.tv!.lat).toBe(30);
+    const d = T.withTv(c, { v: 'calendar' }, 40); expect(d.tv).toMatchObject({ v: 'calendar', at: 40, lat: 30, by: 'status' });
+  });
+  it('기기에 둔 정렬과 필터는 늦게 정한 말이나 클로드의 설정만 한 번 따르고, 그 뒤 기기에서 고친 것은 그대로 둔다', () => {
+    const def = { key: '', dir: 1 as const }, s0 = { sort: def, filters: [], at: 0 };
+    const tv = { v: 'board' as const, at: 5, lat: 5, sort: { key: 'amount', dir: -1 as const }, filters: [{ key: 'status', op: 'not' as const, value: '@done' }] };
+    const s1 = T.adoptTv(s0, tv, def); expect(s1).toMatchObject({ sort: { key: 'amount', dir: -1 }, filters: tv.filters, at: 5 });
+    const mine = { ...s1, filters: [] }; expect(T.adoptTv(mine, tv, def)).toBe(mine); // 같은 설정은 다시 따르지 않는다
+    expect(T.adoptTv(mine, { ...tv, at: 9 }, def)).toBe(mine); // 보기만 바뀐 것은 기록 안의 표의 필터를 건드리지 않는다
+    expect(T.adoptTv(mine, { ...tv, lat: 9, sort: undefined }, def)).toMatchObject({ filters: tv.filters, sort: { key: 'amount', dir: -1 }, at: 9 }); // 설정에 없는 정렬은 그대로
+    // 있는 종류의 연결된 기록 보기는 보기도 기기에 두고 늦게 정한 보기를 따른다
+    expect(T.adoptTv({ sort: def, filters: [], at: 0 }, { v: 'calendar', at: 7 }, def, true)).toMatchObject({ view: 'calendar', at: 7 });
+    expect(T.adoptTv(s0, undefined, def)).toBe(s0);
+  });
+  it('말로 만들기가 보기 이름과 「~별」, 「~로 캘린더」를 읽는다', () => {
+    expect(P('상태별 칸반으로 보여 줘')).toMatchObject({ view: 'board', by: 'status', group: '', filters: [], unknown: [] });
+    expect(P('칸반으로')).toMatchObject({ view: 'board', unknown: [] }); expect(P('칸반으로')!.by).toBeUndefined();
+    expect(P('날짜로 캘린더')).toMatchObject({ view: 'calendar', date: 'date', unknown: [] });
+    expect(P('금액 큰 순으로')).toMatchObject({ sort: { key: 'amount', dir: -1 }, unknown: [] }); expect(P('금액 큰 순으로')!.view).toBeUndefined();
+    expect(P('완료 안 된 것만')).toMatchObject({ filters: [{ key: 'status', op: 'not', value: '완료' }], unknown: [] });
+    expect(P('이번 달 것만 표로')).toMatchObject({ view: 'table', filters: [{ key: 'date', op: 'in', value: '@month' }], unknown: [] });
+    expect(P('리스트로 보여줘')).toMatchObject({ view: 'list', unknown: [] }); expect(P('상태별로 묶어서 리스트 보기')).toMatchObject({ view: 'list', group: 'status' });
+    expect(P('진행 중인 것만 금액 큰 순으로 칸반')).toMatchObject({ view: 'board', filters: [{ key: 'status', op: 'is', value: '진행 중' }], sort: { key: 'amount', dir: -1 }, unknown: [] });
+    // 쓸 수 없는 보기는 viewNo로 알리고 지어내지 않는다
+    expect(P('칸반으로', blank)).toMatchObject({ viewNo: 'board' }); expect(P('칸반으로', blank)!.view).toBeUndefined();
+    // 보기를 고를 수 없는 곳(보기 목록이 없는 종류)에서는 예전처럼 읽는다: "상태별로"는 그룹
+    expect(L.parseLens('상태별로', { id: items.id, name: items.name, props: items.props }, { today: '2026-12-01' })).toMatchObject({ group: 'status' });
+    expect(L.lensParts(P('상태별 칸반으로 금액 큰 순')!, items.props)).toEqual(['칸반(상태별)', '금액 큰 순']);
+    // 종류 화면의 말로 만들기도 보기 이름을 읽는다(할 일의 칸반)
+    expect(L.parseLens('상태별 칸반으로', K('todo'), { today: '2026-12-01' })).toMatchObject({ view: 'board', by: 'status' });
+  });
+  it('규칙이 못 알아들은 말을 넘길 때 보기 이름을 함께 묻고, 클로드의 답은 그 표에 맞는 것만 받는다', () => {
+    const pr = L.lensPrompt('알아서 보기 좋게 칸반으로', like(items), '2026-12-01');
+    expect(pr).toContain('"보기": "", "나누는칸": "", "날짜칸": ""'); expect(pr).toContain('표, 칸반, 캘린더, 리스트'); expect(pr).not.toContain('갤러리');
+    expect(L.lensPrompt('x', { id: 'movie', name: '영화', props: K('movie').props }, '2026-12-01')).not.toContain('나누는칸'); // 보기를 고르지 않는 곳은 예전 그대로
+    const ok = L.checkLens({ 보기: '칸반', 나누는칸: '상태', 필터: [{ 속성: '상태', 조건: 'not', 값: '@done' }], 정렬: { 속성: '금액', dir: -1 } }, like(items));
+    expect(ok).toMatchObject({ view: 'board', by: 'status', filters: [{ key: 'status', op: 'not', value: '@done' }], sort: { key: 'amount', dir: -1 }, unknown: [] });
+    const bad = L.checkLens({ 보기: '갤러리', 나누는칸: '메모', 날짜칸: '금액' }, like(items)) as any;
+    expect(bad.error).toContain('보기 갤러리'); expect(bad.error).toContain('나누는 칸 메모'); expect(bad.error).toContain('날짜 칸 금액');
+    expect(L.checkLens({ 보기: '캘린더', 날짜칸: '날짜' }, like(items))).toMatchObject({ view: 'calendar', date: 'date' });
+  });
+  it('클로드 창구 set_view: 대상 찾기와 값 검사', () => {
+    const h1 = rec({ id: 'h1', kind: 'artifact', title: '지어낸 준비물 기록', props: { tables: ['tbi'] } }), h2 = rec({ id: 'h2', kind: 'artifact', title: '다른 기록', props: { tables: ['tbi2'] } });
+    const items2: Kind = { ...items, id: 'tbi2' }, ks = new Map<string, Kind>([...kinds, [items.id, items], [items2.id, items2], [blank.id, blank]]);
+    const rows = [rec({ id: 'x1', kind: 'tbi', props: { parent: 'h1', status: '예정' } }), rec({ id: 'x2', kind: 'tbi2', props: { parent: 'h2' } })], all = [h1, h2, ...rows], ix = R.childIndex(all, ks);
+    const t = T.findViewTarget({ parent: 'h1' }, all, ks, ix) as any; expect(t.kind.id).toBe('tbi'); expect(t.linked).toBe(false);
+    expect((T.findViewTarget({ table: '항목 목록' }, all, ks, ix) as any).error).toContain('parent'); // 같은 이름의 표가 둘
+    expect((T.findViewTarget({ table: 'tbi2' }, all, ks, ix) as any).kind.id).toBe('tbi2');
+    expect((T.findViewTarget({ parent: 'h1', table: '없는 표' }, all, ks, ix) as any).error).toContain('항목 목록');
+    expect((T.findViewTarget({ table: '할 일' }, all, ks, ix) as any).kind.id).toBe('todo');
+    const vs = T.targetViews(t, false);
+    expect(T.checkSetView({ view: '칸반', by: '상태', sort: { 속성: '금액', dir: -1 } }, t, vs)).toEqual({ v: 'board', by: 'status', lens: { filters: [], sort: { key: 'amount', dir: -1 } } });
+    expect(T.checkSetView({ view: '캘린더', filters: [{ 속성: '상태', 조건: 'not', 값: '@done' }] }, t, vs)).toEqual({ v: 'calendar', lens: { filters: [{ key: 'status', op: 'not', value: '@done' }], sort: null } });
+    expect(T.checkSetView({ filters: [] }, t, vs)).toEqual({ lens: { filters: [], sort: null } }); // 필터 지우기
+    expect((T.checkSetView({ view: '갤러리' }, t, vs) as any).error).toContain('쓸 수 있는 보기: 표, 칸반, 캘린더, 리스트');
+    expect((T.checkSetView({ view: '칸반', by: '메모' }, t, vs) as any).error).toContain('선택 칸');
+    expect((T.checkSetView({ filters: [{ 속성: '없는 칸', 조건: 'is', 값: '1' }] }, t, vs) as any).error).toContain('맞지 않는 조건');
+    expect((T.checkSetView({}, t, vs) as any).error).toContain('바꿀 것');
+    expect((T.checkSetView({ view: '칸반' }, { kind: blank, linked: false }, T.tableViews(blank, false)) as any).error).toContain('선택 칸이 있어야');
+    expect(T.targetViews({ kind: K('todo'), linked: false }, false)).toEqual(['quad', 'board', 'table', 'calendar']); // 종류 화면은 그 종류의 보기
+    expect(T.sharedCount('tbi', all, ix, () => true)).toBe(1);
+    expect(T.tvBrief(T.withTv(items, { v: 'board' }, 1), vs, false)).toEqual({ 지금: '칸반', 쓸수있는보기: ['표', '칸반', '캘린더', '리스트'], 칸반나누는칸: '상태', 캘린더날짜칸: '날짜' });
+    expect(T.tvBrief(K('todo'), T.targetViews({ kind: K('todo'), linked: false }, false), true).지금).toBe('기기마다 다름');
+  });
+  it('카드에 보일 값과 말로 만들기의 예시, 저장된 기본 종류가 보기 설정을 지킨다', () => {
+    expect(T.rowInfo(items, rec({ kind: 'tbi', props: { date: '2026-12-03', amount: 12000, status: '예정', memo: '메모' } }), ['status'])).toEqual(['12월 3일', '금액 12,000']);
+    expect(T.tableExamples(items, T.tableViews(items, false))).toEqual(['상태별 칸반으로 보여 줘', '날짜로 캘린더', '금액 큰 순으로', '완료 안 된 것만']);
+    expect(mergeBuiltin({ ...K('todo'), tv: { v: 'board', at: 3 } }, K('todo')).tv).toEqual({ v: 'board', at: 3 });
+  });
+});
+
+import { originBlock, isLocalHost } from './origin';
+describe('다른 웹 사이트가 보낸 요청 거르기(origin.ts)', () => {
+  const f = (x: Partial<Parameters<typeof originBlock>[0]>) => originBlock({ host: '127.0.0.1:8787', proto: 'http:', origin: '', site: '', open: false, ...x });
+  it('이 맥의 화면과 브라우저가 아닌 곳(다리, 단축어, 클로드 창구)의 요청은 받는다', () => {
+    expect(f({})).toBe('');
+    expect(f({ origin: 'http://127.0.0.1:8787', site: 'same-origin' })).toBe('');
+    expect(f({ host: 'localhost:8799', origin: 'http://localhost:8799', site: 'same-origin' })).toBe('');
+    expect(f({ site: 'none' })).toBe('');
+    expect(isLocalHost('[::1]:8787')).toBe(true);
+  });
+  it('다른 사이트의 화면이 보낸 요청은 거른다', () => {
+    expect(f({ origin: 'https://example.com', site: 'cross-site' })).not.toBe('');
+    expect(f({ origin: 'null' })).not.toBe('');
+    expect(f({ site: 'cross-site' })).not.toBe(''); // 그림이나 링크로 보내 출처가 붙지 않은 요청
+    expect(f({ site: 'same-site' })).not.toBe('');
+    expect(f({ origin: 'http://127.0.0.1:5180' })).not.toBe(''); // 이 맥의 다른 포트에서 연 화면
+    expect(f({ origin: 'http://localhost:8787' })).not.toBe(''); // 접속한 주소와 이름이 다르면 다른 출처다
+  });
+  it('비밀번호를 정하지 않았으면 이 맥의 주소로 온 요청만 받고, 정했으면 집 안 주소도 받는다', () => {
+    expect(f({ host: 'evil.example:8787' })).not.toBe('');
+    expect(f({ host: '192.168.0.12:8787' })).not.toBe('');
+    expect(f({ host: '' })).not.toBe('');
+    expect(f({ host: '192.168.0.12:8787', open: true })).toBe('');
+    expect(f({ host: '192.168.0.12:8787', origin: 'http://192.168.0.12:8787', site: 'same-origin', open: true })).toBe('');
+    expect(f({ host: '192.168.0.12:8787', origin: 'https://example.com', open: true })).not.toBe('');
   });
 });

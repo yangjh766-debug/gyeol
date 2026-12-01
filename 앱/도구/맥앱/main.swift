@@ -4,6 +4,7 @@
 // 만드는 법: 도구/맥앱/만들기.sh
 import Cocoa
 import WebKit
+import Carbon.HIToolbox
 
 let 주소 = "http://127.0.0.1:8787/"
 let 기록파일 = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/결 맥앱.log")
@@ -15,15 +16,91 @@ func 적기(_ s: String) {
     else { try? line.write(to: 기록파일, atomically: true, encoding: .utf8) }
 }
 
-func 안내쪽(_ 큰글: String, _ 작은글: String) -> String {
+var 틀파일: String? = nil // 켜는 중 화면의 틀(도구/맥앱/켜는중.html). 있으면 그것을 쓰고, 없으면 아래의 간단한 화면을 쓴다
+
+func 안내쪽(_ 큰글: String, _ 작은글: String, 도는중: Bool = false) -> String {
+    func 글(_ t: String) -> String { t.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;") }
+    if let f = 틀파일, let 틀 = try? String(contentsOfFile: f, encoding: .utf8), 틀.contains("%MSG%") {
+        return 틀.replacingOccurrences(of: "%TITLE%", with: 글(큰글)).replacingOccurrences(of: "%MSG%", with: 글(작은글)).replacingOccurrences(of: "%STATE%", with: 도는중 ? "on" : "off")
+    }
     return """
     <!doctype html><html lang="ko"><meta charset="utf-8"><style>
     html,body{height:100%;margin:0;background:#eef0f3;color:#191f28;font:16px -apple-system,system-ui,sans-serif}
     @media (prefers-color-scheme:dark){html,body{background:#000;color:#f2f4f6}p{color:#8b95a1}}
     div{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:0 40px}
     b{font-size:24px;font-weight:800;letter-spacing:-.03em}p{margin:0;color:#6b7684;line-height:1.6;white-space:pre-line}
-    </style><div><b>\(큰글)</b><p>\(작은글)</p></div></html>
+    </style><div><b>\(글(큰글))</b><p>\(글(작은글))</p></div></html>
     """
+}
+
+// ---------- 어디서나 통하는 빠른 입력(⌃⌥K) ----------
+// 다른 앱을 쓰다가 단축키를 누르면 작은 입력 창만 뜬다. Enter로 서버의 한 줄 받기 창구(/api/capture, 아이폰 단축어와 같은 길)에 보내고 답 한 문장을 잠깐 보여 준 뒤 닫는다.
+// 결 창을 앞으로 가져오지 않는다(하던 일을 끊지 않게). 서버가 꺼져 있으면 알려 주기만 한다.
+var 단축키받이: (() -> Void)?
+func 단축키등록() {
+    var 자리: EventHotKeyRef?
+    var 종류 = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+    InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in 단축키받이?(); return noErr }, 1, &종류, nil, nil)
+    let 결과 = RegisterEventHotKey(UInt32(kVK_ANSI_K), UInt32(controlKey | optionKey), EventHotKeyID(signature: OSType(0x47594F4C), id: 1), GetApplicationEventTarget(), 0, &자리)
+    적기(결과 == noErr ? "빠른 입력 단축키를 등록함" : "빠른 입력 단축키를 등록하지 못함(\(결과))")
+}
+
+final class 입력판: NSPanel { override var canBecomeKey: Bool { true } }
+
+final class 빠른입력: NSObject, NSTextFieldDelegate {
+    let 판: 입력판
+    let 칸 = NSTextField()
+    let 답 = NSTextField(labelWithString: "")
+    var 비밀번호: () -> String = { "dev" }
+    var 보내는중 = false
+
+    override init() {
+        판 = 입력판(contentRect: NSRect(x: 0, y: 0, width: 640, height: 96), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        super.init()
+        판.isFloatingPanel = true; 판.level = .floating; 판.isOpaque = false; 판.backgroundColor = .clear; 판.hasShadow = true
+        판.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]; 판.hidesOnDeactivate = false; 판.isReleasedWhenClosed = false
+        let 바탕 = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 640, height: 96))
+        바탕.material = .popover; 바탕.state = .active; 바탕.blendingMode = .behindWindow; 바탕.wantsLayer = true; 바탕.layer?.cornerRadius = 18; 바탕.layer?.masksToBounds = true
+        칸.frame = NSRect(x: 24, y: 44, width: 592, height: 32); 칸.isBordered = false; 칸.drawsBackground = false; 칸.focusRingType = .none
+        칸.font = .systemFont(ofSize: 22, weight: .medium); 칸.placeholderString = "한 줄로 적으면 결 앱에 저장됩니다"; 칸.delegate = self; 칸.usesSingleLineMode = true; 칸.cell?.isScrollable = true
+        답.frame = NSRect(x: 24, y: 16, width: 592, height: 18); 답.font = .systemFont(ofSize: 12.5); 답.textColor = .secondaryLabelColor; 답.lineBreakMode = .byTruncatingTail
+        바탕.addSubview(칸); 바탕.addSubview(답); 판.contentView = 바탕
+    }
+
+    func 열기() {
+        if 판.isVisible { 닫기(); return }
+        칸.stringValue = ""; 답.stringValue = "Enter로 저장, Esc로 닫기. 예: 점심 국밥 9,000원"; 답.textColor = .secondaryLabelColor
+        let 화면 = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
+        if let f = 화면?.visibleFrame { 판.setFrameOrigin(NSPoint(x: f.midX - 320, y: f.minY + f.height * 0.68)) }
+        판.makeKeyAndOrderFront(nil); 판.makeFirstResponder(칸)
+    }
+    func 닫기() { 판.orderOut(nil) }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy 명령: Selector) -> Bool {
+        if 명령 == #selector(NSResponder.cancelOperation(_:)) { 닫기(); return true }
+        if 명령 == #selector(NSResponder.insertNewline(_:)) { if !textView.hasMarkedText() { 보내기() }; return true } // 한글을 조합하는 중의 Enter는 넘긴다
+        return false
+    }
+
+    func 보내기() {
+        let 글 = 칸.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if 글.isEmpty || 보내는중 { return }
+        보내는중 = true; 답.textColor = .secondaryLabelColor; 답.stringValue = "저장하는 중입니다"
+        var 요청 = URLRequest(url: URL(string: 주소 + "api/capture")!); 요청.httpMethod = "POST"; 요청.timeoutInterval = 8
+        요청.setValue("application/json", forHTTPHeaderField: "Content-Type"); 요청.setValue("text/plain", forHTTPHeaderField: "Accept")
+        요청.setValue("Bearer " + 비밀번호(), forHTTPHeaderField: "Authorization")
+        요청.httpBody = try? JSONSerialization.data(withJSONObject: ["text": 글])
+        URLSession.shared.dataTask(with: 요청) { [weak self] 받은것, 응답, 오류 in
+            let 코드 = (응답 as? HTTPURLResponse)?.statusCode ?? 0, 말 = 받은것.flatMap { String(data: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.보내는중 = false
+                if 코드 == 200 { 적기("빠른 입력으로 한 줄 저장"); self.칸.stringValue = ""; self.답.textColor = .labelColor; self.답.stringValue = 말.isEmpty ? "저장했습니다" : String(말.prefix(90))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { if self.칸.stringValue.isEmpty { self.닫기() } } }
+                else { self.답.textColor = .systemRed; self.답.stringValue = 오류 != nil ? "결 서버가 꺼져 있어 저장하지 못했습니다. 결 앱이 다 켜진 뒤 다시 눌러 주세요." : (말.isEmpty ? "저장하지 못했습니다(\(코드))" : String(말.prefix(90))) }
+            }
+        }.resume()
+    }
 }
 
 final class 앱: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
@@ -34,6 +111,11 @@ final class 앱: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     var 내가켬 = false
     var 시도 = 0
     var 받은곳: [ObjectIdentifier: URL] = [:]
+    let 빠른 = 빠른입력()
+    var 감시: Timer?
+    var 못받음 = 0
+    var 다시켜는중 = false
+    var 다시켠때: [Date] = []
 
     // 앱 폴더: 만들 때 적어 둔 경로가 먼저이고, 없으면 이 앱이 놓인 폴더의 「앱」
     lazy var 앱폴더: String = {
@@ -46,6 +128,14 @@ final class 앱: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
     func applicationDidFinishLaunching(_ n: Notification) {
         적기("시작. 앱 폴더: \(앱폴더)")
+        틀파일 = 앱폴더 + "/도구/맥앱/켜는중.html"
+        빠른.비밀번호 = { [weak self] in // 아이폰도 함께 켠 적이 있으면 그때 정한 비밀번호(.dev.vars), 아니면 기본값
+            guard let self = self, let t = try? String(contentsOfFile: self.앱폴더 + "/.dev.vars", encoding: .utf8) else { return "dev" }
+            for 줄 in t.split(separator: "\n") where 줄.hasPrefix("TOKEN=") { return 줄.dropFirst(6).trimmingCharacters(in: CharacterSet(charactersIn: "\"' ")) }
+            return "dev"
+        }
+        단축키받이 = { [weak self] in self?.빠른.열기() }
+        단축키등록()
         메뉴만들기()
         let 설정 = WKWebViewConfiguration()
         화면 = WKWebView(frame: .zero, configuration: 설정)
@@ -56,7 +146,7 @@ final class 앱: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         창.title = "결"; 창.minSize = NSSize(width: 380, height: 560); 창.isReleasedWhenClosed = false; 창.delegate = self
         창.contentView = 화면; 창.center(); 창.setFrameAutosaveName("결 본창")
         창.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
-        화면.loadHTMLString(안내쪽("결", "앱을 켜는 중입니다"), baseURL: nil)
+        화면.loadHTMLString(안내쪽("결", "앱을 켜는 중입니다", 도는중: true), baseURL: nil)
         살펴보기()
     }
 
@@ -77,8 +167,8 @@ final class 앱: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         }
     }
 
-    func 떠있나(_ 끝: @escaping (Bool) -> Void) {
-        var 요청 = URLRequest(url: URL(string: 주소)!); 요청.timeoutInterval = 2; 요청.cachePolicy = .reloadIgnoringLocalCacheData
+    func 떠있나(기다림: TimeInterval = 2, _ 끝: @escaping (Bool) -> Void) {
+        var 요청 = URLRequest(url: URL(string: 주소)!); 요청.timeoutInterval = 기다림; 요청.cachePolicy = .reloadIgnoringLocalCacheData
         URLSession.shared.dataTask(with: 요청) { _, 답, _ in
             let ok = (답 as? HTTPURLResponse)?.statusCode == 200
             DispatchQueue.main.async { 끝(ok) }
@@ -109,10 +199,50 @@ final class 앱: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         시도 += 1
         if let p = 서버, !p.isRunning { 적기("서버가 켜지다 멈춤(\(p.terminationStatus))"); 실패("서버가 켜지다 멈췄습니다"); return }
         if 시도 > 240 { 적기("서버가 제때 뜨지 않음"); 실패("서버가 제때 켜지지 않았습니다"); return }
-        if 시도 == 12 { 화면.loadHTMLString(안내쪽("결", "앱을 켜는 중입니다\n처음 켤 때는 필요한 파일을 받느라 몇 분 걸릴 수 있습니다"), baseURL: nil) }
+        if 시도 == 12 { 화면.loadHTMLString(안내쪽("결", "앱을 켜는 중입니다\n처음 켤 때는 필요한 파일을 받느라 몇 분 걸릴 수 있습니다", 도는중: true), baseURL: nil) }
         떠있나 { [weak self] 떴다 in
             guard let self = self else { return }
             if 떴다 { 적기("서버가 뜸(\(self.시도)초쯤)"); self.열기() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.기다리기() } }
+        }
+    }
+
+    // ---------- 서버 감시 ----------
+    // 화면이 뜬 뒤 20초마다 서버가 답하는지 본다. 세 번 이어서 답이 없으면(1분쯤) 화면은 그대로 두고 서버만 다시 켠다.
+    // 화면은 기기 저장소로 돌아가므로 쓰던 글이 끊기지 않고, 서버가 뜨면 동기화가 저절로 이어진다. 15분 안에 세 번까지만 다시 켠다(되풀이해 켜고 죽는 일을 막는다)
+    func 감시시작() {
+        if 감시 != nil { return }
+        감시 = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.감시하기() }
+    }
+    func 감시하기() {
+        if 다시켜는중 { return }
+        떠있나(기다림: 5) { [weak self] 떴다 in
+            guard let self = self, !self.다시켜는중 else { return }
+            if 떴다 { self.못받음 = 0; return }
+            self.못받음 += 1
+            if self.못받음 < 3 { return }
+            self.못받음 = 0
+            let 지금 = Date(); self.다시켠때 = self.다시켠때.filter { 지금.timeIntervalSince($0) < 900 }
+            if self.다시켠때.count >= 3 { if self.다시켠때.count == 3 { 적기("서버가 자꾸 꺼져 다시 켜기를 멈춤. ⌘R로 다시 시도할 수 있음"); self.다시켠때.append(지금) }; return }
+            self.다시켠때.append(지금)
+            적기("서버가 답하지 않아 다시 켬")
+            self.다시켜는중 = true
+            let 옛 = self.내가켬 ? self.서버 : nil
+            if let p = 옛, p.isRunning { kill(-p.processIdentifier, SIGTERM) } // 멈춰 있는 서버 묶음(이 앱이 켠 것만)을 먼저 끈다
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                if let p = 옛, p.isRunning { kill(-p.processIdentifier, SIGKILL) }
+                self.떠있나 { 떴다 in // 그사이 다른 곳에서 켰으면 또 켜지 않는다
+                    if 떴다 { 적기("서버가 다시 답함"); self.다시켜는중 = false; return }
+                    self.서버켜기(); self.다시기다리기(0)
+                }
+            }
+        }
+    }
+    func 다시기다리기(_ n: Int) {
+        if n > 240 || (서버.map { !$0.isRunning } ?? true) { 적기("서버를 다시 켜지 못함"); 다시켜는중 = false; return }
+        떠있나 { [weak self] 떴다 in
+            guard let self = self else { return }
+            if 떴다 { 적기("서버가 다시 뜸(\(n)초쯤)"); self.다시켜는중 = false; if self.화면.url?.host != "127.0.0.1" { self.열기() } }
+            else { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.다시기다리기(n + 1) } }
         }
     }
 
@@ -137,7 +267,7 @@ final class 앱: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         func 묶음(_ 이름: String, _ 항목: [NSMenuItem]) { let m = NSMenu(title: 이름); 항목.forEach { m.addItem($0) }; let i = NSMenuItem(); i.submenu = m; 줄.addItem(i) }
         func 하나(_ 이름: String, _ 동작: Selector?, _ 키: String, _ 덧: NSEvent.ModifierFlags = [.command], 대상: AnyObject? = nil) -> NSMenuItem { let i = NSMenuItem(title: 이름, action: 동작, keyEquivalent: 키); i.keyEquivalentModifierMask = 덧; i.target = 대상; return i }
         묶음("결", [하나("결 가리기", #selector(NSApplication.hide(_:)), "h"), 하나("다른 앱 가리기", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]), .separator(),
-                  하나("서버 기록 보기", #selector(서버기록열기), "", 대상: self), .separator(), 하나("결 종료", #selector(NSApplication.terminate(_:)), "q")])
+                  하나("빠른 입력", #selector(빠른입력열기), "k", [.control, .option], 대상: self), 하나("서버 기록 보기", #selector(서버기록열기), "", 대상: self), .separator(), 하나("결 종료", #selector(NSApplication.terminate(_:)), "q")])
         묶음("편집", [하나("실행 취소", Selector(("undo:")), "z"), 하나("다시 실행", Selector(("redo:")), "z", [.command, .shift]), .separator(),
                    하나("오려두기", #selector(NSText.cut(_:)), "x"), 하나("복사", #selector(NSText.copy(_:)), "c"), 하나("붙여넣기", #selector(NSText.paste(_:)), "v"), 하나("전체 선택", #selector(NSText.selectAll(_:)), "a")])
         묶음("보기", [하나("새로 고침", #selector(새로고침), "r", 대상: self), 하나("브라우저에서 열기", #selector(브라우저로), "", 대상: self), .separator(),
@@ -145,10 +275,11 @@ final class 앱: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         묶음("윈도우", [하나("최소화", #selector(NSWindow.performMiniaturize(_:)), "m"), 하나("닫기", #selector(NSWindow.performClose(_:)), "w"), .separator(), 하나("결 창 보이기", #selector(창보이기), "1", 대상: self)])
         NSApp.mainMenu = 줄
     }
-    @objc func 새로고침() { if 화면.url?.host == "127.0.0.1" { 화면.reload() } else { 시도 = 0; 화면.loadHTMLString(안내쪽("결", "앱을 켜는 중입니다"), baseURL: nil); 살펴보기() } }
+    @objc func 새로고침() { if 화면.url?.host == "127.0.0.1" { 화면.reload() } else { 시도 = 0; 다시켠때 = []; 화면.loadHTMLString(안내쪽("결", "앱을 켜는 중입니다", 도는중: true), baseURL: nil); 살펴보기() } }
     @objc func 브라우저로() { NSWorkspace.shared.open(URL(string: 주소)!) }
     @objc func 서버기록열기() { NSWorkspace.shared.open(서버기록) }
     @objc func 창보이기() { 창.makeKeyAndOrderFront(nil) }
+    @objc func 빠른입력열기() { 빠른.열기() }
     @objc func 크게() { 화면.pageZoom = min(2, 화면.pageZoom + 0.1) }
     @objc func 작게() { 화면.pageZoom = max(0.6, 화면.pageZoom - 0.1) }
     @objc func 원래() { 화면.pageZoom = 1 }
@@ -156,6 +287,7 @@ final class 앱: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     // ---------- 화면이 묻는 것들 ----------
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView === 화면, webView.url?.host == "127.0.0.1" else { return }
+        감시시작()
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { // 제대로 떴는지 기록에 남긴다(화면을 보지 않고도 확인할 수 있게). 기록의 내용은 적지 않는다
             webView.evaluateJavaScript("JSON.stringify({title:document.title,menu:document.querySelectorAll('.nav button').length,head:!!document.querySelector('.head h1, .today'),look:document.documentElement.dataset.look||''})") { 값, 오류 in 적기("화면이 뜸: \(값 ?? "") \(오류.map { "\($0)" } ?? "")") }
         }

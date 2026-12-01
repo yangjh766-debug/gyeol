@@ -3,6 +3,7 @@ import './base.css';
 import './app.css';
 import './clean.css'; // 깔끔 모양(기본). 한지 모양은 base.css와 app.css 그대로다
 import { App } from './App';
+import { Crash } from './Crash';
 import { allRecs, bulkAdd, init, kindList, patchMany, recsOf, S, saveKind, saveSettings, showToast } from './store';
 import { workKinds, workSamples } from './work';
 import { today } from './model';
@@ -15,7 +16,7 @@ applyDevice(); // 이 기기에서 고른 모양, 밝기, 글자 크기, 강조�
 // 주소에 ?q=글을 붙여 열면 빠른 입력 창이 그 글로 열린다(홈 화면 앱의 바로 가기, 아이폰 단축어의 URL 열기). 글은 주소에서 바로 지운다
 if (!SAMPLE) try { const u = new URL(location.href); if (u.searchParams.has('q')) { setUI({ cap: true, capText: (u.searchParams.get('q') || '').slice(0, 1000) }); u.searchParams.delete('q'); history.replaceState(null, '', u.pathname + u.search + u.hash); } } catch { /* 주소를 읽지 못하면 그냥 연다 */ }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<Crash what="앱 화면"><App /></Crash>); // 맨 바깥의 오류 막이. 화면마다의 막이는 App.tsx에 있다
 // 샘플 버전은 서버 없이 열리고, 비어 있으면 샘플 데이터를 이 브라우저에만 채운다
 const boot = async () => { await init(); if (!SAMPLE) return start(); if (!allRecs().length) { await bulkAdd([...sampleRecs(), ...sampleRuleRuns()], false); if (!S.settings.rules) saveSettings({ rules: sampleRules() }); } // 샘플 판에는 규칙 몇 개와 실행 기록도 넣어 둔다
   // 샘플 판의 루틴과 고정 지출: 기록을 넣은 뒤 곧바로 닫혀도 다음에 열 때 채운다(지운 뒤에는 빈 목록이라 다시 넣지 않는다)

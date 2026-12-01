@@ -19,6 +19,10 @@ export interface Rollup { key: string; name: string; from: string; link: { prop:
 export interface Formula { key: string; name: string; expr: string }
 // 템플릿: 새 기록을 만들 때 미리 채울 본문과 속성 값
 export interface Template { body?: string; props?: Record<string, any> }
+// 보기 설정(tview.ts, 2026-12-01): 종류 정의에 두어 다른 기기에서도 같게 보인다.
+// v는 보기, by는 칸반을 나누는 선택 칸, date는 캘린더에 쓸 날짜 칸이고 at은 이 셋을 마지막으로 정한 때다.
+// sort, filters, group은 말로 만들기나 클로드(set_view)가 정한 것만 담고 lat은 그때다. 기기에 둔 정렬과 필터보다 lat이 늦으면 기기가 한 번 따른다
+export interface TableView { v: ViewId; by?: string; date?: string; at: number; sort?: { key: string; dir: 1 | -1 } | null; filters?: Filter[]; group?: string; lat?: number }
 export interface Kind {
   id: string; name: string; group: string; props: Prop[]; cover: CoverStyle; views: ViewId[];
   quad?: string[]; quadNote?: string[]; space?: 'work'; hidden?: boolean; builtin?: boolean; updatedAt: number;
@@ -28,6 +32,8 @@ export interface Kind {
   sub?: boolean;
   // 자료 넣기(ingest.ts)로 만든 표나 종류: 원본 파일 이름과 넣은 때, 원본 칸(머리글)마다 넣은 곳(속성 키, title, skip). 같은 파일을 다시 넣으면 이 표에 같은 칸 맞춤으로 추가하기를 권한다
   origin?: { file: string; at: number; map?: Record<string, string>; host?: string }; // host: 새 기록 안의 표로 만들었을 때 그 기록의 id
+  // 보기 설정. 기록 안의 표는 이것이 원본이고(같은 표 종류를 쓰는 기록이 함께 쓴다), 다른 종류는 말로 만들기나 클로드가 정한 보기를 기기가 한 번 따른다
+  tv?: TableView;
 }
 export interface Rec {
   id: string; kind: string; title: string; body: string; props: Record<string, any>;
@@ -75,7 +81,7 @@ export function builtinKinds(): Kind[] {
   const k = (id: string, name: string, group: string, cover: CoverStyle, views: ViewId[], props: Prop[], extra: Partial<Kind> = {}): Kind =>
     ({ id, name, group, cover, views, props, builtin: true, updatedAt: 0, ...extra });
   return [
-    // 묶음의 차례: 매일(일기, 할 일, 가계부, 메모), 작품, 생활, 요리, 지식, 업무. 메뉴가 이 차례로 늘어선다
+    // 묶음의 차례: 매일(일기, 할 일, 일정, 핵심 3가지, 메모, 수신함), 작품, 생활(가계부, 집안일, 운동, 여행), 요리, 지식, 업무. 메뉴가 이 차례로 늘어선다
     k('diary', '일기', '매일', 'photo', ['photo', 'calendar', 'table'], [DATE, p('people', '만난 사람', 'tags'), TAGS]),
     // 숨은 값: meet(회의 정리가 이 할 일을 뽑아낸 회의록의 id). 업무와 결정 기록에도 같은 값이 붙는다
     // 반복(rep): 완료하면 다음 날짜의 할 일이 하나 생긴다(repeat.ts). 숨은 값 repOn(요일이나 날짜), repShift(휴일이면 다음 평일로), repNext(만든 다음 할 일의 id)
@@ -83,16 +89,16 @@ export function builtinKinds(): Kind[] {
       [p('imp', '중요', 'check'), p('urg', '긴급', 'check'), p('status', '상태', 'select', ['할 일', '진행 중', '완료']), p('who', '담당', 'text'), p('date', '기한', 'date'), p('rep', '반복', 'select', REPEATS), TAGS],
       // 아이젠하워 매트릭스: 칸마다 취할 행동을 이름으로 둔다
       { quad: ['즉시 실행', '계획 수립', '위임', '제거'], quadNote: ['중요하고 긴급한 일', '중요하지만 긴급하지 않은 일', '긴급하지만 중요하지 않은 일', '중요하지도 긴급하지도 않은 일'] }),
+    // 일정(2026-12-01): 약속, 미팅, 예약처럼 정해진 때에 있는 일. 시간(slot)은 핵심 3가지 블록의 시간대와 같은 모양("10:00~11:00", 종일이면 비움)이라 일정표 계산을 그대로 쓴다.
+    // 만난 사람(people)은 태그라 사람과 장소 화면과 관계에 잡힌다. 숨은 값: cal(구글 캘린더 일정에서 가져왔으면 그 일정의 열쇠). 업무 공간에서는 업무 묶음에 보인다(pages.tsx)
+    // 묶음은 2026-12-01에 생활에서 매일로 옮겼다(사용자 지시). 메뉴의 차례가 일기, 할 일, 일정, 핵심 3가지 순이 되도록 할 일 바로 뒤에 둔다. 저장된 기본 종류는 mergeBuiltin이 이 정의의 묶음을 따른다
+    k('event', '일정', '매일', 'none', ['list', 'calendar', 'table'], [DATE, p('slot', '시간', 'text'), p('place', '장소', 'text'), p('people', '만난 사람', 'tags'), TAGS]),
     // 오늘의 핵심 3가지: 하루에 꼭 끝낼 일 하나가 기록 하나다. 날짜, 예상 시간, 실제 시간, 상태, 못 끝낸 이유를 둔다
     // 숨은 값: ref(고른 할 일이나 업무의 id), sec(잰 시간, 초), ran(시간을 잰 구간들, 하루 일정표의 실제 시간), by와 pick(클로드가 제안했을 때의 표시와 이유), carried(전날에서 넘어온 일)
     // 시간대(slot, "09:00~10:30")가 하루 일정표의 블록이다
     // 주간 일정표(week): 하루 일정표를 한 주로 넓힌 보기(WeekPlan.tsx). 블록을 다른 요일과 시간으로 옮긴다
     k('focus', '핵심 3가지', '매일', 'none', ['calendar', 'week', 'table', 'board'],
       [DATE, p('est', '예상(분)', 'number'), p('spent', '실제(분)', 'number'), p('status', '상태', 'select', FOCUS_STATES), p('slot', '시간대', 'text'), p('proj', '프로젝트', 'text'), p('why', '못 끝낸 이유', 'text'), TAGS]),
-    // 일정(2026-12-01): 약속, 미팅, 예약처럼 정해진 때에 있는 일. 시간(slot)은 핵심 3가지 블록의 시간대와 같은 모양("10:00~11:00", 종일이면 비움)이라 일정표 계산을 그대로 쓴다.
-    // 만난 사람(people)은 태그라 사람과 장소 화면과 관계에 잡힌다. 숨은 값: cal(구글 캘린더 일정에서 가져왔으면 그 일정의 열쇠). 생활 묶음에 두고, 업무 공간에서는 업무 묶음에 보인다(pages.tsx)
-    // 메뉴의 차례가 일정, 가계부, 집안일 순이 되도록 가계부 앞에 둔다(묶음은 생활이라 매일 묶음에는 보이지 않는다)
-    k('event', '일정', '생활', 'none', ['list', 'calendar', 'table'], [DATE, p('slot', '시간', 'text'), p('place', '장소', 'text'), p('people', '만난 사람', 'tags'), TAGS]),
     // 가계부는 2026-12-01에 매일 묶음에서 생활 묶음으로 옮겼다(사용자 지시). 저장된 기본 종류는 mergeBuiltin이 이 정의의 묶음을 따른다
     k('money', '가계부', '생활', 'none', ['ledger', 'table', 'calendar'],
       [p('amount', '금액', 'number'), p('flow', '구분', 'select', ['지출', '수입']), p('cat', '분류', 'select', CATS), p('pay', '수단', 'select', ['카드', '현금', '이체']), DATE, TAGS]),

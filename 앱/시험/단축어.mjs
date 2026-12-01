@@ -26,6 +26,21 @@ const start = (await pull(0)).cursor;
   const { recs } = await pull(start);
   ok('거절한 요청은 기록을 만들지 않는다', !recs.some(r => r.title.includes(tag)), recs.filter(r => r.title.includes(tag)).map(r => r.title).join());
 }
+// 1-1. 출처(2026-12-01): 다른 웹 사이트의 화면이 보낸 요청은 비밀번호가 맞아도 거절한다. 브라우저가 아닌 곳(출처 없음)과 이 서버의 화면은 받는다
+{
+  const origin0 = new URL(URL0).origin, H = { Authorization: 'Bearer dev', 'Content-Type': 'application/json' };
+  const ping = h => fetch(URL0 + 'api/ping', { headers: { ...H, ...h } }).then(r => r.status);
+  const cross = await ping({ Origin: 'https://example.com', 'Sec-Fetch-Site': 'cross-site' }), nul = await ping({ Origin: 'null' }), img = await fetch(URL0 + 'api/ping?token=dev', { headers: { 'Sec-Fetch-Site': 'cross-site' } }).then(r => r.status);
+  const same = await ping({ Origin: origin0, 'Sec-Fetch-Site': 'same-origin' }), plain = await ping({}), port = await ping({ Origin: 'http://127.0.0.1:5180' });
+  const cap = await say(await fetch(CAP, { method: 'POST', headers: { ...H, Origin: 'https://example.com' }, body: JSON.stringify({ text: `다른 사이트 ${tag}` }) }));
+  const mcp = await fetch(URL0 + 'mcp', { method: 'POST', headers: { ...H, Origin: 'https://example.com' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }).then(r => r.status);
+  const send2 = await fetch(URL0 + 'api/calendar/send', { method: 'POST', headers: { ...H, Origin: 'https://example.com', 'Sec-Fetch-Site': 'cross-site' }, body: JSON.stringify({ id: 'x', confirm: true }) }).then(r => r.status);
+  ok('다른 사이트가 보낸 요청을 거절한다', cross === 403 && nul === 403 && img === 403 && port === 403, `${cross}, ${nul}, ${img}, ${port}`);
+  ok('다른 사이트가 보낸 한 줄, 클로드 창구, 구글 캘린더로 보내기를 거절한다', cap.status === 403 && mcp === 403 && send2 === 403, `${cap.status}, ${mcp}, ${send2}`);
+  ok('이 서버의 화면과 브라우저가 아닌 곳의 요청은 받는다', same === 200 && plain === 200, `${same}, ${plain}`);
+  const { recs } = await pull(start);
+  ok('거절한 다른 사이트의 요청은 기록을 만들지 않는다', !recs.some(r => r.title.includes(`다른 사이트 ${tag}`)));
+}
 // 2. 길이: 글 1,000자를 넘으면 거절, 본문 자체가 크면 거절
 {
   const long = await say(await send({ text: `긴 글 ${tag} ` + '가'.repeat(1000) })), huge = await say(await send(null, { raw: JSON.stringify({ text: '짧음', pad: 'x'.repeat(20000) }) }));

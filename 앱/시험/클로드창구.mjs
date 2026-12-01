@@ -31,7 +31,7 @@ if (meet) {
   const okDeep = two.단계 === 2 && two.찾은기록.length > 0 && two.찾은기록.every(x => x.단계 <= 2 && typeof x.경로 === 'string' && x.경로.startsWith(meet.제목)) && todo2.찾은기록.every(x => x.종류 === '할 일') && badKind.isError;
   console.log('여러 단계 읽기:', okDeep ? '통과' : '실패', `(두 단계 ${two.전체}건, 예: ${two.찾은기록[0]?.경로 || '없음'} / 세 단계 할 일 ${todo2.전체}건 / 없는 종류 ${badKind.isError ? '거절' : '받음'})`);
   if (!okDeep) process.exitCode = 1;
-  if (tools.tools.filter(t => /^(create|update|add|set)_/.test(t.name)).length !== 7) { console.error('쓰기 도구의 수가 바뀌었습니다(자료 넣기의 create_table과 add_rows까지 일곱)'); process.exitCode = 1; }
+  if (tools.tools.filter(t => /^(create|update|add|set)_/.test(t.name)).length !== 8) { console.error('쓰기 도구의 수가 바뀌었습니다(자료 넣기의 create_table과 add_rows, 보기 설정의 set_view까지 여덟)'); process.exitCode = 1; }
 } else console.log('관계 읽기: 샘플 회의록이 없어 건너뜀');
 // 관계 속성(값은 기록 id): 클로드가 제목으로 넣고, 읽을 때는 제목으로 받는지. 시험용 종류를 맞추기 길로 서버에 올린다
 {

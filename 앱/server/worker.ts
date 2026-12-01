@@ -1,7 +1,8 @@
 // 결 서버. 하는 일은 세 가지다: 동기화, 사진 보관, 클로드가 기록을 읽고 쓰는 창구(MCP). 자동화와 말로 만든 규칙이 지금 할 일을 판단하는 것도 여기서 한다.
 // Cloudflare Workers에서 돌고, 맥에서는 같은 코드를 wrangler가 그대로 흉내 내어 돌린다.
 import { builtinKinds, Kind, KIND_PROP, Rec, relIds, toMarkdown, TYPE_LABEL } from '../src/model';
-import { checkLens, lensPrompt } from '../src/lens';
+import { checkLens, lensParts, lensPrompt } from '../src/lens';
+import { checkSetView, findViewTarget, sharedCount, targetViews, tvBrief, withTv } from '../src/tview';
 import { checkRollups, rollupPrompt } from '../src/rollup';
 import { applyFilters, search } from '../src/query';
 import { stackCount } from '../src/chores';
@@ -27,6 +28,7 @@ import { cleanUuid, isDay, isJpeg, LibPhoto, photoBlobId, photoBrief, photosToAd
 import { repeatFollow } from '../src/repeat';
 import { SHORT_DUP_MS, SHORT_MAX, shortDraft, shortInput, shortKey, shortReply } from '../src/capture';
 import { withTemplate } from '../src/schema';
+import { originBlock } from '../src/origin';
 import { childIndex, newTableKind, PARENT, parentOf, rowPlace, tableIds, tableMarkdown, tablesOf, TABLES } from '../src/rectable';
 import { checkTable, checkText, cleanSummary, ingestPrompt, newKindOf, propsOf, relShareOf, rowKey, rulePlan as ingestRule, TablePlan, targetKind, textRule, titleIndex, typeOf } from '../src/ingest';
 
@@ -85,6 +87,8 @@ const TOOLS = [
   // 자료 넣기(ingest.ts): 자료를 표로 만들고 줄을 한꺼번에 넣는다. 줄 값은 자료에 있는 것만 넣게 한다
   { name: 'create_table', description: '자료를 표로 만들 때 쓴다. 새 종류(메뉴에 보이는 표) 하나를 만들거나, parent를 주면 그 기록 안에 표(기록 안의 표)를 만들거나, record_title을 주면 자료실(record_kind로 바꿀 수 있다)에 새 기록을 하나 만들고 그 안에 표를 만든다. 한 파일이 한 묶음의 자료면 새 기록 안의 표가 알맞다. 칸마다 이름과 유형(글자, 숫자, 별점, 선택, 날짜, 체크, 태그)을 주고 선택이면 선택지도 준다. 제목은 칸으로 주지 않는다(줄마다 title이 따로 있다). 날짜 칸 가운데 첫째는 캘린더에 쓰인다. 같은 이름의 종류가 있으면 번호를 붙인다. 만든 뒤 add_rows로 줄을 넣는다. 먼저 list_kinds로 같은 내용을 담는 종류가 있는지 보고, 있으면 만들지 말고 add_rows로 그 종류에 넣는다.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: '표 이름(24자 안쪽)' }, columns: { type: 'array', description: '칸 목록(60개까지)', items: { type: 'object', properties: { name: { type: 'string' }, type: { type: 'string', description: '글자, 숫자, 별점, 선택, 날짜, 체크, 태그 가운데 하나' }, options: { type: 'array', items: { type: 'string' }, description: '선택일 때의 선택지' } }, required: ['name', 'type'] } }, parent: { type: 'string', description: '이미 있는 기록 안에 표를 만들 때만. 그 기록의 id' }, record_title: { type: 'string', description: '새 기록을 하나 만들고 그 안에 표를 둘 때만. 새 기록의 제목(보통 자료 이름)' }, record_kind: { type: 'string', description: 'record_title과 함께. 새 기록을 만들 종류의 이름이나 id. 주지 않으면 자료실' } }, required: ['name', 'columns'] } },
   { name: 'add_rows', description: '종류나 표에 줄(기록)을 한 번에 여러 개 넣는다(한 번에 500줄까지). 줄마다 title과 props(속성 이름과 값)를 준다. 기록 안의 표에 넣을 때는 parent에 그 표가 든 기록의 id를 준다. 이미 있는 줄(제목과 앞의 세 속성이 같은 줄)은 건너뛴다. 속성 이름이 틀린 줄은 넣지 않고 까닭을 알려 준다. 자료에 없는 값은 지어내지 않고 비워 둔다.', inputSchema: { type: 'object', properties: { kind: { type: 'string', description: '종류나 표의 이름이나 id' }, parent: { type: 'string', description: '기록 안의 표에 넣을 때만. 그 표가 든 기록의 id' }, rows: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, props: { type: 'object', description: '속성 이름과 값' }, body: { type: 'string' } }, required: ['title'] } } }, required: ['kind', 'rows'] } },
+  // 보기 설정(tview.ts): 표나 종류를 어떤 보기로 볼지 정한다. 기록은 고치지 않고 종류 정의의 보기 설정(tv)만 바꾼다
+  { name: 'set_view', description: '표나 종류를 어떤 보기로 볼지 정한다(표, 칸반, 캘린더, 리스트, 갤러리). 기록은 고치지 않고 종류 정의의 보기 설정만 바꾼다. 기록 안의 표는 parent에 그 표가 든 기록의 id를, table에 표 이름이나 표 종류 id를 준다(그 기록에 표가 하나뿐이면 table은 비워도 된다). 기록 안의 표의 보기는 같은 칸 구성을 쓰는 모든 기록과 모든 기기에 같게 보이고, 메뉴에 있는 종류의 보기는 각 기기가 다음에 그 화면을 열 때 한 번 따른다. 칸반은 by에 나눌 선택 칸의 이름을, 캘린더는 date에 날짜 칸의 이름을 줄 수 있다. sort와 filters를 주면 그 보기의 정렬과 필터도 함께 정한다(filters를 빈 목록으로 주면 필터를 지운다). 쓸 수 있는 보기와 지금 보기는 list_kinds의 보기에, 칸 이름은 속성에 있다. 맞지 않는 값이 있으면 아무것도 바꾸지 않고 까닭을 돌려준다.', inputSchema: { type: 'object', properties: { table: { type: 'string', description: '종류나 표의 이름이나 id' }, parent: { type: 'string', description: '기록 안의 표일 때 그 표가 든 기록의 id' }, view: { type: 'string', description: '표, 칸반, 캘린더, 리스트, 갤러리 가운데 하나(메뉴에 있는 종류는 그 종류의 보기 이름)' }, by: { type: 'string', description: '칸반을 나눌 선택 칸의 이름' }, date: { type: 'string', description: '캘린더에 쓸 날짜 칸의 이름' }, sort: { type: 'object', description: '{"속성": "속성 이름", "dir": -1}. dir은 큰 것과 최근 것이 먼저면 -1, 작은 것과 오래된 것이 먼저면 1' }, filters: { type: 'array', description: '[{"속성": "속성 이름", "조건": "op", "값": "값"}]. 조건은 글자와 태그 has, 숫자 gte와 lte, 선택 is와 not(완료한 것은 값 "@done"), 날짜 in(값은 @week 이번 주, @month 이번 달, @year 올해, @past 지남, 2026-11 그 달), 체크 on과 off, 어느 유형이든 none(비어 있음)과 any(값 있음)', items: { type: 'object' } } } } },
   { name: 'set_cover', description: '그림 주소(https)의 그림을 받아 기록의 표지로 붙인다. 표지가 있는 종류(영화, 책, 음악)는 표지를 바꾸고, 그 밖의 종류는 사진으로 덧붙인다. 그림 주소는 find_cover가 준 것을 쓴다.', inputSchema: { type: 'object', properties: { id: { type: 'string', description: '기록 id' }, image_url: { type: 'string', description: 'https로 시작하는 그림 주소' } }, required: ['id', 'image_url'] } },
 ];
 const findKind = (kinds: Map<string, Kind>, q: string) => kinds.get(q) || [...kinds.values()].find(k => k.name === q);
@@ -268,7 +272,16 @@ async function callTool(env: Env, name: string, a: any): Promise<ToolOut> {
   const tableUse = (): Map<string, { id: string; 제목: string; 줄수: number }[]> => { const cix = childIndex(recs, kinds), m = new Map<string, { id: string; 제목: string; 줄수: number }[]>();
     for (const r of recs) if (!r.deleted && !kinds.get(r.kind)?.sub) for (const e of tablesOf(r, cix, kinds)) if (!e.linked) { let a = m.get(e.id); if (!a) m.set(e.id, a = []); a.push({ id: r.id, 제목: r.title, 줄수: cix.get(r.id)?.get(e.id)?.length || 0 }); }
     return m; };
-  if (name === 'list_kinds') { const use = tableUse(); return JSON.stringify([...kinds.values()].filter(k => k.id !== 'stress' && !k.hidden).map(k => ({ id: k.id, 이름: k.name, 묶음: k.group, 기록수: recs.filter(r => r.kind === k.id).length, ...(k.sub ? { 표: true, 쓰는기록: use.get(k.id) || [], 안내: '기록 안의 표다. 줄을 더하려면 create_record에 kind로 이 id를, parent로 쓰는기록의 id를 준다.' } : {}), 속성: k.props.map(p => ({ 이름: p.name, 유형: p.type, ...(p.options ? { 선택지: p.options } : {}), ...(p.type === 'rel' ? { 가리키는종류: kinds.get(p.to || '')?.name || p.to, 여럿: !!p.many, 값: '가리킬 기록의 제목이나 id' } : {}) })), ...(k.formulas?.length ? { 수식칸: k.formulas.map(f => f.name) } : {}) })), null, 1); }
+  // 보기 설정: 대상을 찾고 값을 검사한 뒤 종류 정의의 보기 설정만 바꾼다(기록은 건드리지 않는다)
+  if (name === 'set_view') {
+    const cix = childIndex(recs, kinds), t = findViewTarget(a, recs, kinds, cix); if ('error' in t) throw new Error(t.error);
+    const views = targetViews(t, recs.some(r => r.kind === t.kind.id && r.photos?.length)), c = checkSetView(a, t, views); if ('error' in c) throw new Error(c.error);
+    const now = Date.now(), k = { ...withTv(t.kind, c, now), updatedAt: now }; await upsert(env, [{ type: 'kind', id: k.id, doc: k, updatedAt: now }]);
+    const what = lensParts({ filters: c.lens?.filters || [], sort: c.lens?.sort || null, ...(c.v ? { view: c.v } : {}), ...(c.by ? { by: c.by } : {}), ...(c.date ? { date: c.date } : {}) }, k.props, id => kinds.get(id)?.name, titleOf).join(', ') || (c.lens ? '필터와 정렬 지움' : '');
+    const n = k.sub ? sharedCount(k.id, recs, cix, id => byId.has(id)) : 0;
+    return `${t.parent ? `"${t.parent.title || '제목 없음'}" 기록의 ` : ''}${k.name} ${k.sub || t.linked ? '표' : '종류'}의 보기를 정했습니다: ${what}. ${k.sub ? (n > 1 ? `같은 칸 구성을 쓰는 기록 ${n}건의 표에 함께 적용됩니다. ` : '') : t.linked ? '이 종류의 종류 화면과 연결된 기록 보기가 다음에 열 때 한 번 따릅니다. ' : '각 기기가 다음에 이 종류 화면을 열 때 한 번 따릅니다. '}기록은 바꾸지 않았습니다. 앱에는 다음에 맞출 때(길어도 20초 안) 나타납니다. 지금 보기 설정: ${JSON.stringify(tvBrief(k, views, !k.sub && !t.linked))}`;
+  }
+  if (name === 'list_kinds') { const use = tableUse(), pics = new Set(recs.filter(r => r.photos?.length).map(r => r.kind)); return JSON.stringify([...kinds.values()].filter(k => k.id !== 'stress' && !k.hidden).map(k => ({ id: k.id, 이름: k.name, 묶음: k.group, 기록수: recs.filter(r => r.kind === k.id).length, ...(k.sub ? { 표: true, 쓰는기록: use.get(k.id) || [], 안내: '기록 안의 표다. 줄을 더하려면 create_record에 kind로 이 id를, parent로 쓰는기록의 id를 준다. 보기를 바꾸려면 set_view에 parent로 쓰는기록의 id를 준다.' } : {}), ...(k.id !== 'ask' ? { 보기: tvBrief(k, targetViews({ kind: k, linked: false }, pics.has(k.id)), !k.sub) } : {}), 속성: k.props.map(p => ({ 이름: p.name, 유형: p.type, ...(p.options ? { 선택지: p.options } : {}), ...(p.type === 'rel' ? { 가리키는종류: kinds.get(p.to || '')?.name || p.to, 여럿: !!p.many, 값: '가리킬 기록의 제목이나 id' } : {}) })), ...(k.formulas?.length ? { 수식칸: k.formulas.map(f => f.name) } : {}) })), null, 1); }
   if (name === 'search_records') {
     let list = recs.filter(r => r.kind !== 'stress');
     // 지식: 지식 표와 같은 줄(계산 칸 포함)에서 찾는다
@@ -678,6 +691,8 @@ async function parseWords(req: Request, env: Env): Promise<Response> {
   const { recs, kinds } = await loadAll(env), list = [...kinds.values()].map(k => ({ ...k, props: k.props.map(p => p.from ? { ...p, options: [...new Set(recs.filter(r => r.kind === p.from).map(r => r.title).filter(Boolean))].slice(0, 60) } : p) }));
   const movie = list.find(k => k.id === 'movie')!, k = a.kind === 'works' ? { ...movie, id: 'works', name: '작품', props: [KIND_PROP, ...movie.props.filter(p => p.key !== 'year')] } : list.find(x => x.id === a.kind);
   if (!k) return json({ error: '종류를 찾지 못했습니다' }, 400);
+  // 기록 안의 표의 말로 만들기: 화면이 보낸 보기 목록 가운데 그 표에서 정말 쓸 수 있는 것만 지시문과 답 검사에 쓴다
+  if (Array.isArray(a.views) && k.id !== 'works') { const ok = targetViews({ kind: k as Kind, linked: !!a.linked }, recs.some(r => r.kind === k.id && r.photos?.length)); (k as any).views = a.views.filter((v: any) => ok.includes(v)); }
   const values: Record<string, string[]> = {}; if (a.values && typeof a.values === 'object') for (const p of k.props) if (p.type === 'tags' && Array.isArray(a.values[p.key])) values[p.key] = a.values[p.key].map(String).slice(0, 30);
   try {
     const res = await fetch(bridgeUrl(env) + '/json', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (env.TOKEN || 'dev') }, body: JSON.stringify({ prompt: what === 'rollup' ? rollupPrompt(text, k, list) : lensPrompt(text, k, kstToday(), values) }) });
@@ -932,7 +947,7 @@ async function mcp(req: Request, env: Env): Promise<Response> {
   const one = async (m: any) => {
     if (m.id === undefined || m.id === null) return null; // 알림에는 답하지 않는다
     try {
-      if (m.method === 'initialize') return { jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'jachwi', title: '결', version: '0.1.0' }, instructions: '결 앱은 사용자의 개인 기록 공간이다(일기, 영화와 책과 음악, 가계부, 할 일, 집안일, 회의록, 메모). 표지를 붙일 때는 find_cover로 후보를 받아 set_cover로 붙인다. 기록을 만들거나 고치기 전에 list_kinds로 속성 이름을 확인한다. 사용자가 시키지 않은 기록은 지우거나 덮어쓰지 않는다. 일기 초안을 쓸 때는 day_footprint로 재료를 모은다. 메모에는 단계 속성이 있다(임시, 문헌, 영구, 구조. 비어 있으면 임시). 메모끼리는 본문의 [[제목]]으로 연결한다. 요리: 재료는 add_foods로 한 번에 등록하고, 사진은 get_photo로 보고, 레시피 링크는 read_link로 읽는다. 사진에서 읽지 못한 날짜나 링크에 없는 레시피는 지어내지 않는다. 손글씨 사진에서 옮겨 적은 글은 add_handwriting으로 넣고, 읽지 못한 단어는 [?]로 적는다. 회의록을 get_record로 열면 그 회의에서 나온 할 일이 아래에 함께 나온다. 기록 사이의 관계(프로젝트, 본문 연결, 회의에서 나옴, 출처 따위)는 get_relations로, 사람이나 장소 이름으로 이어진 기록은 find_by_name으로 읽는다. 사용자가 자료(표나 목록)를 표로 만들어 달라고 하면 list_kinds로 같은 내용을 담는 종류가 있는지 먼저 보고, 있으면 add_rows로 그 종류에 넣고, 없으면 create_table로 표를 만든 뒤 add_rows로 줄을 넣는다(어느 기록 안에 두라고 하면 parent에 그 기록의 id). 칸 이름은 짧은 한국어로, 유형은 값에 맞게(가짓수가 적으면 선택, 쉼표로 나뉜 짧은 값이면 태그) 정한다. 줄 값은 자료에 있는 그대로 넣고 지어내지 않는다.' } };
+      if (m.method === 'initialize') return { jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'jachwi', title: '결', version: '0.1.0' }, instructions: '결 앱은 사용자의 개인 기록 공간이다(일기, 영화와 책과 음악, 가계부, 할 일, 집안일, 회의록, 메모). 표지를 붙일 때는 find_cover로 후보를 받아 set_cover로 붙인다. 기록을 만들거나 고치기 전에 list_kinds로 속성 이름을 확인한다. 사용자가 시키지 않은 기록은 지우거나 덮어쓰지 않는다. 일기 초안을 쓸 때는 day_footprint로 재료를 모은다. 메모에는 단계 속성이 있다(임시, 문헌, 영구, 구조. 비어 있으면 임시). 메모끼리는 본문의 [[제목]]으로 연결한다. 요리: 재료는 add_foods로 한 번에 등록하고, 사진은 get_photo로 보고, 레시피 링크는 read_link로 읽는다. 사진에서 읽지 못한 날짜나 링크에 없는 레시피는 지어내지 않는다. 손글씨 사진에서 옮겨 적은 글은 add_handwriting으로 넣고, 읽지 못한 단어는 [?]로 적는다. 회의록을 get_record로 열면 그 회의에서 나온 할 일이 아래에 함께 나온다. 기록 사이의 관계(프로젝트, 본문 연결, 회의에서 나옴, 출처 따위)는 get_relations로, 사람이나 장소 이름으로 이어진 기록은 find_by_name으로 읽는다. 사용자가 자료(표나 목록)를 표로 만들어 달라고 하면 list_kinds로 같은 내용을 담는 종류가 있는지 먼저 보고, 있으면 add_rows로 그 종류에 넣고, 없으면 create_table로 표를 만든 뒤 add_rows로 줄을 넣는다(어느 기록 안에 두라고 하면 parent에 그 기록의 id). 칸 이름은 짧은 한국어로, 유형은 값에 맞게(가짓수가 적으면 선택, 쉼표로 나뉜 짧은 값이면 태그) 정한다. 줄 값은 자료에 있는 그대로 넣고 지어내지 않는다. 표나 종류를 칸반, 캘린더, 리스트 같은 다른 보기로 보여 달라거나 정렬과 필터를 바꿔 달라고 하면 set_view로 그 표의 보기 설정만 바꾸고 기록은 고치지 않는다. 기록 안의 표는 get_record로 그 기록의 표 이름을 보고 parent에 그 기록의 id를 준다. 쓸 수 있는 보기와 지금 보기는 list_kinds의 보기에 있다.' } };
       if (m.method === 'ping') return { jsonrpc: '2.0', id: m.id, result: {} };
       if (m.method === 'tools/list') return { jsonrpc: '2.0', id: m.id, result: { tools: TOOLS } };
       if (m.method === 'tools/call') { try { const out = await callTool(env, m.params?.name, m.params?.arguments || {}); return { jsonrpc: '2.0', id: m.id, result: typeof out === 'string' ? { content: [{ type: 'text', text: out }] } : out }; } catch (e: any) { return { jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: String(e?.message || e) }], isError: true } }; } }
@@ -947,6 +962,9 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url), path = url.pathname;
     if (!path.startsWith('/api/') && path !== '/mcp') return env.ASSETS.fetch(req);
+    // 다른 웹 사이트가 보낸 요청은 비밀번호를 보기 전에 거른다(origin.ts). 화면 파일은 누구에게나 같은 것이라 거르지 않는다
+    const block = originBlock({ host: req.headers.get('Host') || url.host, proto: url.protocol, origin: req.headers.get('Origin') || '', site: req.headers.get('Sec-Fetch-Site') || '', open: !!env.TOKEN && env.TOKEN !== 'dev' });
+    if (block) return json({ error: block }, 403);
     if (path === '/api/capture') return capture(req, env, url); // 아이폰 단축어. 비밀번호를 머리말로만 받고 답을 한 문장으로 주려고 앞에서 따로 검사한다
     const token = env.TOKEN || 'dev', given = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '') || url.searchParams.get('token') || '';
     if (given !== token) return json({ error: '비밀번호가 맞지 않습니다' }, 401);

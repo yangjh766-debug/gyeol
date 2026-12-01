@@ -1,0 +1,31 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="color-scheme" content="light dark">
+<!-- 결 맥 앱이 서버를 켜는 동안과 켜지 못했을 때 보이는 화면. 앱이 제목, 안내 글, 상태(켜는 중이면 on, 안내면 off) 자리를 바꿔 넣는다. 이 파일만 고치면 앱을 다시 짓지 않아도 바뀐다 -->
+<style>
+:root{--bg1:#f7f9fd;--bg2:#e6edfa;--ink:#191f28;--sub:#6b7684;--blue:#2b7af5}
+@media (prefers-color-scheme:dark){:root{--bg1:#07090d;--bg2:#101724;--ink:#f2f4f6;--sub:#8b95a1;--blue:#4c93ff}}
+html,body{height:100%;margin:0}
+body{background:radial-gradient(120% 90% at 50% 0%,var(--bg2),var(--bg1) 62%);color:var(--ink);font:16px -apple-system,system-ui,"Apple SD Gothic Neo",sans-serif;display:flex;align-items:center;justify-content:center;overflow:hidden;-webkit-user-select:none;cursor:default}
+.glow{position:absolute;width:560px;height:560px;border-radius:50%;background:radial-gradient(circle,rgba(43,122,245,.22),rgba(43,122,245,0) 64%);animation:breathe 4.6s ease-in-out infinite}
+.box{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 40px;animation:rise .8s cubic-bezier(.2,.8,.2,1) both}
+.mark{width:108px;height:108px;border-radius:27px;background:linear-gradient(180deg,#4c93ff,#2466e0);box-shadow:0 22px 44px -14px rgba(36,102,224,.6),inset 0 1px 0 rgba(255,255,255,.38);display:grid;place-items:center;animation:float 4.6s ease-in-out infinite}
+.mark svg{width:68px;height:68px}
+.mark path{fill:none;stroke:#fff;stroke-width:6.5;stroke-linecap:round;stroke-dasharray:60;stroke-dashoffset:60;animation:draw 2.6s cubic-bezier(.6,0,.2,1) infinite}
+.mark path:nth-child(2){animation-delay:.16s}.mark path:nth-child(3){animation-delay:.32s}
+h1{margin:26px 0 0;font-size:38px;font-weight:800;letter-spacing:-.045em;line-height:1.1}
+.tag{margin:8px 0 0;font-size:14px;color:var(--sub);letter-spacing:-.01em}
+.bar{width:176px;height:4px;border-radius:99px;background:rgba(127,137,152,.2);overflow:hidden;margin-top:34px}
+.bar i{display:block;width:40%;height:100%;border-radius:99px;background:var(--blue);animation:slide 1.5s cubic-bezier(.5,0,.3,1) infinite}
+.msg{margin:14px 0 0;color:var(--sub);line-height:1.65;white-space:pre-line;font-size:14.5px;max-width:520px}
+body.off .bar,body.off .glow,body.off .tag{display:none}
+body.off .mark{width:72px;height:72px;border-radius:18px;animation:none} body.off .mark svg{width:46px;height:46px} body.off .mark path{animation:none;stroke-dashoffset:0}
+body.off h1{font-size:24px;margin-top:22px} body.off .msg{font-size:15px;-webkit-user-select:text;cursor:text}
+@keyframes draw{0%{stroke-dashoffset:60}42%,72%{stroke-dashoffset:0}100%{stroke-dashoffset:-60}}
+@keyframes slide{0%{transform:translateX(-110%)}100%{transform:translateX(270%)}}
+@keyframes breathe{0%,100%{transform:scale(.9);opacity:.65}50%{transform:scale(1.08);opacity:1}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}.mark path{stroke-dashoffset:0}}
+</style>
+<body class="%STATE%"><div class="glow"></div><div class="box">
+<div class="mark"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M10 22q11-9 22 0t22 0"/><path d="M10 33q11-9 22 0t22 0"/><path d="M10 44q11-9 22 0t22 0"/></svg></div>
+<h1>%TITLE%</h1><p class="tag">기록으로 만드는 세컨드 브레인</p><div class="bar"><i></i></div><p class="msg">%MSG%</p></div></body></html>

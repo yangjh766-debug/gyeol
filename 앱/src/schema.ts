@@ -18,7 +18,7 @@ export function mergeBuiltin(stored: Kind, def: Kind): Kind {
   const gone = new Set(stored.gone || []), own = Array.isArray(stored.props) ? stored.props : [];
   const props = own.map(p => { const d = def.props.find(x => x.key === p.key); return d && !p.named && d.name !== p.name ? { ...p, name: d.name } : p; });
   for (const p of def.props) if (!props.some(x => x.key === p.key) && !gone.has(p.key)) props.push(p);
-  return { ...def, props, ...(stored.rollups ? { rollups: stored.rollups } : {}), ...(stored.formulas?.length ? { formulas: stored.formulas } : {}), ...(stored.tpl ? { tpl: stored.tpl } : {}), ...(gone.size ? { gone: [...gone] } : {}), updatedAt: stored.updatedAt };
+  return { ...def, props, ...(stored.rollups ? { rollups: stored.rollups } : {}), ...(stored.formulas?.length ? { formulas: stored.formulas } : {}), ...(stored.tpl ? { tpl: stored.tpl } : {}), ...(stored.tv ? { tv: stored.tv } : {}), ...(gone.size ? { gone: [...gone] } : {}), updatedAt: stored.updatedAt };
 }
 
 /* ---------- 잠금: 앱의 계산이 기대는 기본 속성은 지우거나 유형을 바꾸지 못한다 ---------- */

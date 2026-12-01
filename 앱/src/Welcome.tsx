@@ -12,7 +12,7 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every(x =>
 // 고른 묶음을 설정에 적고 창을 닫는다. picks가 null이면 전부 켠다
 function apply(picks: string[] | null, msg: string) {
   const p = prefsOf(S.settings);
-  // 일정은 생활 쪽 종류를 따라 보이므로(prefs.ts의 MENU_FOLLOW) 고른 것은 nav.shown에도 적어 따로 켠다
+  // 일정은 할 일을 따라 보이므로(prefs.ts의 MENU_FOLLOW) 고른 것은 nav.shown에도 적어 따로 켠다
   const ev = !picks || picks.includes('event'), shown = ev ? [...new Set([...p.shown, 'event'])] : p.shown.filter(x => x !== 'event');
   saveSettings({ nav: { ...(S.settings.nav || {}), order: p.order, shown, hidden: picks ? hiddenFor(picks, p.hidden) : p.hidden.filter(k => !ALL.includes(k)) }, started: S.settings.started || Date.now() });
   setUI({ welcome: null }, true); showToast(msg);

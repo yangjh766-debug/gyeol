@@ -86,29 +86,36 @@ const { chromium } = require('playwright-core');
   console.log('지식 표: 연속 스크롤 90프레임: 중앙값', s3[45].toFixed(1), '밀리초, 가장 느린 프레임', s3[s3.length - 1].toFixed(1), '밀리초, 33밀리초 넘는 프레임', frames3.filter(x => x > 33).length, '개');
   await p.evaluate(async () => { const db = await new Promise(res => { const r = indexedDB.open('jachwi'); r.onsuccess = () => res(r.result); }), tx = db.transaction(['recs'], 'readwrite'), rs = tx.objectStore('recs'); for (let i = 0; i < 10000; i++) rs.delete('kx' + i); await new Promise(res => { tx.oncomplete = res; }); });
   await p.reload(); await p.waitForSelector('.app'); await p.waitForTimeout(300);
-  // 기록 안의 표: 1만 건이 든 상태에서 자료실 기록 하나에 1,000줄짜리 표를 이 브라우저의 저장소에 직접 넣고(서버와 맞추지 않는다) 기록 창을 열고, 정렬하고, 더 보기와 새 줄을 누른다. 끝나면 지운다
+  // 기록 안의 표: 1만 건이 든 상태에서 자료실 기록 하나에 1만 줄짜리 표(2026-12-01에 1,000줄에서 늘렸다)를 이 브라우저의 저장소에 직접 넣고(서버와 맞추지 않는다) 기록 창을 열고, 정렬하고, 더 보기와 새 줄을 누른다. 끝나면 지운다
   await p.evaluate(async () => {
     const db = await new Promise(res => { const r = indexedDB.open('jachwi'); r.onsuccess = () => res(r.result); }), tx = db.transaction(['kinds', 'recs'], 'readwrite'), ks = tx.objectStore('kinds'), rs = tx.objectStore('recs');
-    ks.put({ id: 'tbstress', name: '속도 표', group: '표', sub: true, cover: 'none', views: ['table'], props: [{ key: 'no', name: '회차', type: 'number' }, { key: 'date', name: '날짜', type: 'date' }, { key: 'amount', name: '금액', type: 'number' }, { key: 'memo', name: '메모', type: 'text' }], updatedAt: 0 });
+    ks.put({ id: 'tbstress', name: '속도 표', group: '표', sub: true, cover: 'none', views: ['table'], props: [{ key: 'no', name: '회차', type: 'number' }, { key: 'date', name: '날짜', type: 'date' }, { key: 'amount', name: '금액', type: 'number' }, { key: 'status', name: '상태', type: 'select', options: ['예정', '진행 중', '완료'] }, { key: 'memo', name: '메모', type: 'text' }], updatedAt: 0 });
     rs.put({ id: 'tbhost', kind: 'artifact', title: '속도 표 기록', body: '', props: { tables: ['tbstress'] }, photos: [], createdAt: 1, updatedAt: 1, owner: 'me', space: 'home', sample: true });
-    for (let i = 0; i < 1000; i++) rs.put({ id: 'tbr' + i, kind: 'tbstress', title: '줄 ' + String(i).padStart(4, '0'), body: '', props: { parent: 'tbhost', no: i + 1, date: `2026-${String(1 + i % 12).padStart(2, '0')}-${String(1 + i % 28).padStart(2, '0')}`, amount: (i * 37) % 1000 * 100, memo: '메모 ' + i }, photos: [], createdAt: i + 2, updatedAt: 1, owner: 'me', space: 'home', sample: true });
+    for (let i = 0; i < 10000; i++) rs.put({ id: 'tbr' + i, kind: 'tbstress', title: '줄 ' + String(i).padStart(5, '0'), body: '', props: { parent: 'tbhost', no: i + 1, date: `2026-${String(1 + i % 12).padStart(2, '0')}-${String(1 + i % 28).padStart(2, '0')}`, amount: (i * 37) % 1000 * 100, status: ['예정', '진행 중', '완료'][i % 3], memo: '메모 ' + i }, photos: [], createdAt: i + 2, updatedAt: 1, owner: 'me', space: 'home', sample: true });
     await new Promise(res => { tx.oncomplete = res; });
   });
   await p.reload(); await p.waitForSelector('.app'); await p.waitForTimeout(400);
   await p.evaluate(() => { location.hash = 'k/artifact'; }); await p.waitForTimeout(500);
   // 기록 창은 화면 전환(view transition) 뒤에 그려지므로, 누른 때부터 표의 줄이 그려질 때까지 잰다
   const openMs = await p.evaluate(() => new Promise(res => { const t = performance.now(); [...document.querySelectorAll('.ncard b')].find(e => e.textContent === '속도 표 기록').closest('button').click(); const chk = () => document.querySelector('.sheet .rtb .tr[data-id]') ? res(Math.round(performance.now() - t)) : performance.now() - t > 5000 ? res(-1) : requestAnimationFrame(chk); requestAnimationFrame(chk); }));
-  console.log('기록 안의 표: 1,000줄 표가 든 기록 창 열기(누른 때부터 줄이 그려질 때까지)', openMs, '밀리초'); if (openMs < 0) { console.error('기록 창의 표가 5초 안에 그려지지 않았습니다'); process.exitCode = 1; }
+  console.log('기록 안의 표: 1만 줄 표가 든 기록 창 열기(누른 때부터 줄이 그려질 때까지)', openMs, '밀리초'); if (openMs < 0) { console.error('기록 창의 표가 5초 안에 그려지지 않았습니다'); process.exitCode = 1; }
   const tb0 = await p.evaluate(() => [document.querySelector('.sheet .rtb-n')?.textContent, document.querySelectorAll('.sheet .rtb .tr[data-id]').length, document.querySelector('.sheet .rtb .gmore')?.textContent]); console.log('기록 안의 표:', tb0.join(', '));
-  if (tb0[0] !== '1,000줄' || tb0[1] !== 30) { console.error('기록 창 안의 표가 처음 30줄만 그리지 않았습니다'); process.exitCode = 1; }
+  if (tb0[0] !== '10,000줄' || tb0[1] !== 30) { console.error('기록 창 안의 표가 처음 30줄만 그리지 않았습니다'); process.exitCode = 1; }
   await time('기록 안의 표: 금액으로 정렬', () => { [...document.querySelectorAll('.sheet .rtb .tr.h button')].find(e => e.textContent === '금액').click(); });
   await time('기록 안의 표: 나머지 더 보기(100줄 더)', () => { document.querySelector('.sheet .rtb .gmore').click(); });
   await time('기록 안의 표: 새 줄 추가(부모별 줄 색인 다시 만들기 포함)', () => { [...document.querySelectorAll('.sheet .rtb .radd')].find(e => e.textContent.includes('새 줄')).click(); });
   const tb1 = await p.evaluate(() => [document.querySelector('.sheet .rtb-n')?.textContent, document.querySelectorAll('.sheet .rtb .tr[data-id]').length]); console.log('새 줄 뒤:', tb1.join(', '));
-  if (tb1[0] !== '1,001줄' || tb1[1] > 131) { console.error('새 줄이 표에 더해지지 않았거나 줄을 전부 그렸습니다'); process.exitCode = 1; } // 처음 30줄, 더 보기 100줄, 방금 만든 줄 하나까지만 그린다
+  if (tb1[0] !== '10,001줄' || tb1[1] > 131) { console.error('새 줄이 표에 더해지지 않았거나 줄을 전부 그렸습니다'); process.exitCode = 1; } // 처음 30줄, 더 보기 100줄, 방금 만든 줄 하나까지만 그린다
+  // 보기 전환(2026-12-01): 칸반은 칸마다 40장, 캘린더는 한 달, 리스트는 그린 만큼만 그린다
+  const seg = v => `() => { [...document.querySelectorAll('.sheet .rtb .rtv .seg button')].find(e => e.textContent.trim() === '${v}').click(); }`;
+  for (const v of ['칸반', '캘린더', '리스트']) { const ms = await p.evaluate(async src => { const f = new Function('return (' + src + ')')(); const t = performance.now(); f(); await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); return Math.round(performance.now() - t); }, seg(v));
+    const n = await p.evaluate(() => [document.querySelectorAll('.sheet .rtb .kcard').length, document.querySelectorAll('.sheet .rtb .cal .day').length, document.querySelectorAll('.sheet .rtb .ncard').length]);
+    console.log(`기록 안의 표: ${v} 보기로 바꾸기`, ms, '밀리초', `(칸반 카드 ${n[0]}, 캘린더 날짜 칸 ${n[1]}, 리스트 카드 ${n[2]})`);
+    if (n[0] > 160 || n[2] > 131) { console.error(v + ' 보기가 한도보다 많이 그렸습니다'); process.exitCode = 1; } if (ms > 1500) { console.error(v + ' 보기로 바꾸는 데 1.5초가 넘게 걸렸습니다'); process.exitCode = 1; } }
+  await p.evaluate(new Function('return (' + seg('표') + ')')()); await p.waitForTimeout(300);
   const sw = await p.evaluate(() => { const s = document.querySelector('.sheet'); return s.scrollWidth - s.clientWidth; }); if (sw > 0) { console.error('기록 창이 옆으로 넘칩니다 ' + sw); process.exitCode = 1; }
   await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.waitForTimeout(300);
-  await p.evaluate(async () => { const db = await new Promise(res => { const r = indexedDB.open('jachwi'); r.onsuccess = () => res(r.result); }), tx = db.transaction(['recs', 'kinds'], 'readwrite'), rs = tx.objectStore('recs'); for (let i = 0; i < 1000; i++) rs.delete('tbr' + i); rs.delete('tbhost'); tx.objectStore('kinds').delete('tbstress'); await new Promise(res => { tx.oncomplete = res; }); });
+  await p.evaluate(async () => { const db = await new Promise(res => { const r = indexedDB.open('jachwi'); r.onsuccess = () => res(r.result); }), tx = db.transaction(['recs', 'kinds'], 'readwrite'), rs = tx.objectStore('recs'); for (let i = 0; i < 10000; i++) rs.delete('tbr' + i); rs.delete('tbhost'); tx.objectStore('kinds').delete('tbstress'); await new Promise(res => { tx.oncomplete = res; }); });
   await p.reload(); await p.waitForSelector('.app'); await p.waitForTimeout(300);
   await p.evaluate(() => { location.hash = 'settings'; }); await p.waitForSelector('.set');
   await p.evaluate(() => { [...document.querySelectorAll('.head .seg button')].find(e => e.textContent.trim() === '자료').click(); }); await p.waitForTimeout(300);

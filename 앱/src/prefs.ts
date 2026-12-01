@@ -104,9 +104,9 @@ export function fixedOf(raw: unknown): FixedCost[] {
 }
 // 기본으로 메뉴에 내놓지 않는 종류: 사람과 장소(사람과 장소 화면에서 다룬다). 메뉴 편집이나 설정에서 켜면 nav.shown에 적고 메뉴에 보인다
 export const OFF_MENU = ['person', 'place'];
-// 다른 종류를 따라 메뉴에 보이는 종류(2026-12-01): 일정은 생활 쪽 종류(가계부를 빼고 집안일, 운동, 여행)가 하나라도 메뉴에 보이면 함께 보인다.
-// 하나도 켜 두지 않은 사람에게는 숨겨 두어 메뉴가 바뀌지 않는다. 사용자가 켜면 nav.shown에, 끄면 nav.hidden에 적고 그것이 앞선다
-export const MENU_FOLLOW: Record<string, string[]> = { event: ['chore', 'workout', 'trip'] };
+// 다른 종류를 따라 메뉴에 보이는 종류(2026-12-01): 일정은 매일 묶음에 있고 할 일이 메뉴에 보이면 함께 보인다(처음에는 생활 쪽 종류를 따랐다가 일정을 매일 묶음으로 옮기며 바꿨다).
+// 할 일을 꺼 둔 사람에게는 숨겨 두어 메뉴가 바뀌지 않는다. 사용자가 켜면 nav.shown에, 끄면 nav.hidden에 적고 그것이 앞선다
+export const MENU_FOLLOW: Record<string, string[]> = { event: ['todo'] };
 export const menuHidden = (p: Pick<Prefs, 'hidden' | 'shown'>, id: string): boolean => p.hidden.includes(id) || ((OFF_MENU.includes(id) || (!!MENU_FOLLOW[id] && MENU_FOLLOW[id].every(k => p.hidden.includes(k)))) && !p.shown.includes(id));
 // 메뉴에 보이거나 숨기는 설정의 바뀔 부분(saveNav에 넘긴다)
 export function menuPatch(p: Pick<Prefs, 'hidden' | 'shown'>, id: string, show: boolean): { hidden: string[]; shown?: string[] } {
