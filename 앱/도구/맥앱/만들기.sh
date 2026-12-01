@@ -1,13 +1,20 @@
 #!/bin/zsh
 # 결 맥 앱(결.app)을 만든다. 쓰는 법: 앱 폴더에서 zsh 도구/맥앱/만들기.sh [놓을 폴더]
 # 놓을 폴더를 주지 않으면 앱 폴더의 위(결 열기.command가 있는 곳)에 만든다. Xcode의 swiftc가 있어야 한다.
+# 남에게 줄 앱은 앞에 DIST=1을 붙인다: 인텔 맥에서도 돌게 짓고, 이 맥의 폴더 경로를 넣지 않는다(앱이 놓인 자리 옆의 「앱」 폴더를 쓴다).
 set -e
 여기="${0:A:h}"; 앱폴더="${여기:h:h}"; 놓을곳="${1:-${앱폴더:h}}"
 작업="$(mktemp -d)"; 묶음="$놓을곳/결.app"
 export PATH="$HOME/.local/node/bin:/opt/homebrew/bin:$PATH"
 
 echo "1. 앱을 짓습니다"
-xcrun swiftc -swift-version 5 -O -o "$작업/결" "$여기/main.swift" -framework Cocoa -framework WebKit
+if [ "$DIST" = 1 ]; then
+  xcrun swiftc -swift-version 5 -O -target arm64-apple-macos13.0 -o "$작업/결-arm" "$여기/main.swift" -framework Cocoa -framework WebKit
+  xcrun swiftc -swift-version 5 -O -target x86_64-apple-macos13.0 -o "$작업/결-x86" "$여기/main.swift" -framework Cocoa -framework WebKit
+  lipo -create "$작업/결-arm" "$작업/결-x86" -output "$작업/결"
+else
+  xcrun swiftc -swift-version 5 -O -o "$작업/결" "$여기/main.swift" -framework Cocoa -framework WebKit
+fi
 
 echo "2. 아이콘을 만듭니다"
 cat > "$작업/아이콘.svg" <<'EOF'
@@ -30,9 +37,9 @@ fi
 
 echo "3. 묶습니다: $묶음"
 rm -rf "$묶음"; mkdir -p "$묶음/Contents/MacOS" "$묶음/Contents/Resources"
-cp "$작업/결" "$묶음/Contents/MacOS/결"
-[ $아이콘있음 = 1 ] && cp "$작업/결.icns" "$묶음/Contents/Resources/결.icns"
-print -r -- "$앱폴더" > "$묶음/Contents/Resources/폴더.txt"
+cp "$작업/결" "$묶음/Contents/MacOS/gyeol" # 묶음 안의 파일 이름은 영문으로 둔다(한글 이름이면 서명 확인이 깨진다)
+[ $아이콘있음 = 1 ] && cp "$작업/결.icns" "$묶음/Contents/Resources/gyeol.icns"
+[ "$DIST" = 1 ] || print -r -- "$앱폴더" > "$묶음/Contents/Resources/folder.txt"
 cat > "$묶음/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -40,8 +47,8 @@ cat > "$묶음/Contents/Info.plist" <<'EOF'
   <key>CFBundleName</key><string>결</string>
   <key>CFBundleDisplayName</key><string>결</string>
   <key>CFBundleIdentifier</key><string>kr.gyeol.mac</string>
-  <key>CFBundleExecutable</key><string>결</string>
-  <key>CFBundleIconFile</key><string>결</string>
+  <key>CFBundleExecutable</key><string>gyeol</string>
+  <key>CFBundleIconFile</key><string>gyeol</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1</string>
   <key>CFBundleVersion</key><string>1</string>
@@ -51,6 +58,6 @@ cat > "$묶음/Contents/Info.plist" <<'EOF'
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 EOF
-codesign --force --sign - "$묶음" >/dev/null 2>&1 || true
+codesign --force --sign - "$묶음" >/dev/null 2>&1 && codesign --verify --deep "$묶음" || echo "   서명을 확인하지 못했습니다"
 rm -rf "$작업"
 echo "만들었습니다. 독에 넣으려면 파인더에서 결.app을 독으로 끌어다 놓습니다."

@@ -37,7 +37,7 @@ final class 앱: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
     // 앱 폴더: 만들 때 적어 둔 경로가 먼저이고, 없으면 이 앱이 놓인 폴더의 「앱」
     lazy var 앱폴더: String = {
-        if let p = Bundle.main.path(forResource: "폴더", ofType: "txt"), let s = try? String(contentsOfFile: p, encoding: .utf8) {
+        if let p = Bundle.main.path(forResource: "folder", ofType: "txt"), let s = try? String(contentsOfFile: p, encoding: .utf8) {
             let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
             if FileManager.default.fileExists(atPath: t + "/package.json") { return t }
         }
@@ -66,7 +66,12 @@ final class 앱: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             guard let self = self else { return }
             if 떴다 { 적기("서버가 이미 켜져 있음"); self.열기(); return }
             if !FileManager.default.fileExists(atPath: self.앱폴더 + "/package.json") {
-                적기("앱 폴더를 찾지 못함"); self.화면.loadHTMLString(안내쪽("앱 폴더를 찾지 못했습니다", "결 앱 폴더가 옮겨졌다면 도구/맥앱/만들기.sh를 다시 실행해 주세요.\n찾은 경로: \(self.앱폴더)"), baseURL: nil); return
+                적기("앱 폴더를 찾지 못함")
+                // 내려받은 앱을 맥이 다른 자리로 떼어 실행하면(격리 표시가 붙은 채로 열었을 때) 옆의 앱 폴더가 보이지 않는다
+                let 떼어짐 = Bundle.main.bundlePath.contains("/AppTranslocation/")
+                self.화면.loadHTMLString(떼어짐
+                    ? 안내쪽("처음 한 번 준비가 필요합니다", "내려받은 앱이라 맥이 따로 떼어 실행했습니다.\n터미널에서 결 폴더로 이동해 아래 명령을 실행한 뒤 다시 열어 주세요.\n\nxattr -dr com.apple.quarantine 결.app")
+                    : 안내쪽("앱 폴더를 찾지 못했습니다", "결.app은 「앱」 폴더와 같은 자리에 두어야 합니다.\n찾은 경로: \(self.앱폴더)"), baseURL: nil); return
             }
             self.서버켜기(); self.기다리기()
         }
