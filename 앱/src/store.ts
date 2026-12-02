@@ -27,6 +27,7 @@ import { calIndex, CalIndex, Space } from './calendar';
 import { nextNote, repeatFollow } from './repeat';
 import { cascadeIds, ChildIndex, childIndex, foldRows, PARENT, rowCount, rowsIn, tableIds, TABLES } from './rectable';
 import { PullState, pullStateOf } from './pull';
+import { dirOptions, DocsState, docsStateOf, DocStats, docStats, FILE_KIND } from './docs';
 
 export type { Settings };
 export const S = {
@@ -50,6 +51,8 @@ function derive() {
   // PARA의 속한 곳(paraIn)은 업무 프로젝트 제목에 이미 쓴 영역과 주제의 이름을 더한다(표의 칸과 필터에서도 고를 수 있게)
   let places: string[] | null = null;
   for (const k of S.kinds.values()) for (const p of k.props) if (p.from) p.options = p.key === 'paraIn' ? (places ??= placeOptions(PARA_KINDS.flatMap(id => byKind.get(id) || []), (byKind.get(p.from) || []).map(r => r.title))) : [...new Set((byKind.get(p.from) || []).map(r => r.title).filter(Boolean))];
+  // 파일 종류의 폴더 속성은 지금 있는 기록의 폴더로 선택지를 채운다(그룹과 필터에서 고를 수 있게. docs.ts)
+  const fdir = S.kinds.get(FILE_KIND)?.props.find(p => p.key === 'dir' && p.type === 'select'); if (fdir) fdir.options = dirOptions(byKind.get(FILE_KIND) || []);
   hol = new Set(S.settings.holidays.map(h => h[0]));
 }
 export const allRecs = () => { derive(); return all; };
@@ -98,9 +101,9 @@ let cxv = -1, cix: ChildIndex = new Map();
 export const childrenNow = (): ChildIndex => { derive(); if (cxv !== version) { cxv = version; cix = childIndex(all, S.kinds); } return cix; };
 export const rowsOf = (parent: string, kind: string): Rec[] => rowsIn(childrenNow(), parent, kind);
 export const rowTotal = (parent: string): number => rowCount(childrenNow(), parent);
-// 표의 줄을 뺀 기록(오늘 화면의 오늘 작성한 기록, 인사이트). 줄은 부모 기록 안에서 보이고 따로 세지 않는다
+// 표의 줄과 파일 기록(폴더의 문서, docs.ts)을 뺀 기록(오늘 화면의 오늘 작성한 기록, 인사이트). 줄은 부모 기록 안에서 보이고 따로 세지 않는다. 파일 기록은 내가 쓴 기록이 아니라 맥의 문서를 넣은 것이라 세지 않는다(검색과 관계에는 나온다)
 let mnv = -1, mn: Rec[] = [];
-export const mainRecs = (): Rec[] => { derive(); if (mnv !== version) { mnv = version; mn = all.filter(r => !S.kinds.get(r.kind)?.sub); } return mn; };
+export const mainRecs = (): Rec[] => { derive(); if (mnv !== version) { mnv = version; mn = all.filter(r => r.kind !== FILE_KIND && !S.kinds.get(r.kind)?.sub); } return mn; };
 // 표 모아 보기의 목록(fav.ts의 tableList)과 즐겨찾기의 보일 항목(favItems). 판마다 한 번 만든다(부모별 줄 색인을 다시 쓴다)
 let tbv = -1, tbl: TableRow[] = [], fvv = -1, fvl: FavItem[] = [];
 export const tablesNow = (): TableRow[] => { const ix = childrenNow(); if (tbv !== version) { tbv = version; tbl = tableList(all, ix, S.kinds); } return tbl; };
@@ -152,7 +155,15 @@ export function setAgendas(list: unknown[], keep = true) {
 // 끌어오기의 상태(pull.ts): 카드 문자와 메모 앱에서 마지막으로 가져온 때와 건수. 서버가 적은 것을 동기화로 받아 기기에 둔다(기기에서는 고치지 않는다. 샘플 판만 직접 적는다)
 const pulls = new Map<string, PullState>();
 export const pullOf = (id: 'sms' | 'notes'): PullState | null => pulls.get(id) || null;
+// 폴더의 문서 넣기의 상태(docs.ts): 마지막으로 훑은 때와 결과, 온톨로지 파일을 내보낸 때. 서버가 pull 문서(id는 docs)로 적은 것을 동기화로 받아 기기에 둔다(기기에서는 고치지 않는다)
+let dstate: DocsState | null = null;
+export const docsNow = (): DocsState | null => dstate;
+export function setDocsState(d: unknown, keep = true) { const s = docsStateOf(d); if (!s || (dstate && dstate.updatedAt > s.updatedAt)) return; dstate = s; if (keep) db.put('meta', s, 'docstate').catch(() => {}); bump(); }
+// 문서 수, 규칙 단계까지 읽은 수, 클로드가 읽은 수 따위. 판마다 한 번 센다
+let dsv = -1, dstats: DocStats = { docs: 0, read: 0, claude: 0, todo: 0, redo: 0, gone: 0, nameOnly: 0 };
+export const docStatsNow = (): DocStats => { derive(); if (dsv !== version) { dsv = version; dstats = docStats(byKind.get(FILE_KIND) || []); } return dstats; };
 export function setPull(d: unknown, keep = true) {
+  if ((d as any)?.id === 'docs') return setDocsState(d, keep);
   const s = pullStateOf(d), old = s ? pulls.get(s.id) : null; if (!s || (old && old.updatedAt > s.updatedAt)) return;
   pulls.set(s.id, s); if (keep) db.put('meta', [...pulls.values()], 'pull').catch(() => {});
   bump();
@@ -178,6 +189,7 @@ export async function init() {
   const [recs, kinds, settings, days, pl] = await Promise.all([db.getAll<Rec>('recs'), db.getAll<Kind>('kinds'), db.get<Settings>('meta', 'settings'), db.get<unknown[]>('meta', 'agenda').catch(() => null), db.get<unknown[]>('meta', 'pull').catch(() => null)]);
   for (const d of Array.isArray(days) ? days : []) { const a = agendaOf(d); if (a) agendas.set(a.date, a); }
   for (const d of Array.isArray(pl) ? pl : []) { const x = pullStateOf(d); if (x) pulls.set(x.id, x); }
+  dstate = docsStateOf(await db.get<unknown>('meta', 'docstate').catch(() => null));
   const defs = builtinKinds();
   for (const k of defs) S.kinds.set(k.id, k);
   // 업무 공간의 종류는 만든 차례(업무, 프로젝트, 회사, 결정 기록)로 둔다. 기기 저장소는 id 순서로 돌려주므로 다시 열 때마다 메뉴 순서가 뒤집히지 않게 맞춘다
@@ -191,8 +203,23 @@ export async function init() {
 
 // 되돌리기
 const undoStack: (() => void)[] = [];
-export const pushUndo = (f: () => void) => { undoStack.push(f); if (undoStack.length > 40) undoStack.shift(); };
-export function undo() { const f = undoStack.pop(); if (f) { f(); bump(); showToast('실행을 취소했습니다'); } }
+// 다시 실행(2026-12-02, 사용자 요청: 실행 취소를 되돌리는 단축키): 실행 취소가 바꾼 기록과 종류와 설정을 취소하기 전의 모습으로 돌려놓는다.
+// 실행 취소가 무엇을 바꾸는지는 일마다 다르므로, 돌리기 전과 뒤의 기록 목록을 견주어 달라진 것만 기억한다(기록 객체는 고칠 때마다 새로 만들므로 같은 객체인지로 견준다).
+// 새로 무엇을 하면(pushUndo) 다시 실행할 것은 비운다. 기기의 화면 상태(필터, 정렬)는 다시 실행이 돌려놓지 않는다
+const redoStack: (() => void)[] = [];
+export const pushUndo = (f: () => void) => { undoStack.push(f); if (undoStack.length > 40) undoStack.shift(); redoStack.length = 0; };
+function withInverse(f: () => void): (() => void) | null {
+  const recs0 = new Map(S.recs), kinds0 = new Map(S.kinds), set0 = S.settings, keepRedo = [...redoStack], n = undoStack.length;
+  f(); undoStack.length = Math.min(undoStack.length, n); redoStack.length = 0; redoStack.push(...keepRedo); // 돌리는 동안 쌓인 실행 취소는 버리고, 다시 실행할 것은 그대로 둔다
+  const rc = [...new Set([...recs0.keys(), ...S.recs.keys()])].filter(id => recs0.get(id) !== S.recs.get(id)), kc = [...new Set([...kinds0.keys(), ...S.kinds.keys()])].filter(id => kinds0.get(id) !== S.kinds.get(id)), sc = set0 !== S.settings;
+  if (!rc.length && !kc.length && !sc) return null;
+  return () => { const t = Date.now();
+    for (const id of rc) { const b = recs0.get(id), c = S.recs.get(id); if (b) { const r: Rec = { ...b, updatedAt: t }; S.recs.set(id, r); persist(r); } else if (c) { const r: Rec = { ...c, deleted: true, updatedAt: t }; S.recs.set(id, r); persist(r); } }
+    for (const id of kc) { const k = kinds0.get(id); if (k) saveKind({ ...k }); }
+    if (sc) saveSettings({ ...set0 }); };
+}
+export function undo() { const f = undoStack.pop(); if (!f) return; const inv = withInverse(f); if (inv) { redoStack.push(inv); if (redoStack.length > 40) redoStack.shift(); } bump(); showToast('실행을 취소했습니다'); }
+export function redo() { const f = redoStack.pop(); if (!f) { showToast('다시 실행할 것이 없습니다'); return; } const inv = withInverse(f); if (inv) undoStack.push(inv); bump(); showToast('다시 실행했습니다'); }
 
 // 여러 기록을 한 번에 고치고, 실행 취소 한 번으로 모두 되돌린다(요리 완료처럼 재료와 메뉴와 장보기가 함께 바뀌는 일)
 export function batchEdit(f: () => void) {

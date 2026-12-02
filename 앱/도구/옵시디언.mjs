@@ -21,7 +21,7 @@ while (more) {
 }
 const kinds = new Map(builtinKinds().map(k => [k.id, k]));
 for (const d of docs) if (d.type === 'kind') kinds.set(d.id, d.doc);
-const recs = docs.filter(d => d.type === 'rec' && !d.doc.deleted && d.doc.kind !== 'stress').map(d => d.doc);
+const recs = docs.filter(d => d.type === 'rec' && !d.doc.deleted && d.doc.kind !== 'stress' && d.doc.kind !== 'file').map(d => d.doc); // 파일 기록(폴더의 문서, docs.ts)은 이미 맥에 원본이 있으므로 내보내지 않는다(내보낸 것을 다시 읽어 들이는 고리도 막는다)
 
 // 이미 내보낸 파일을 id로 찾아 둔다. id가 적힌 파일만 이 도구가 만든 것으로 본다.
 const have = new Map();

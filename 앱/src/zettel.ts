@@ -133,7 +133,7 @@ export function localGraph(ix: LinkIndex, id: string, max1 = 10, max2 = 10): { n
 
 /* ---------- 연결 안 된 언급 ---------- */
 // 언급으로 찾지 않는 종류: 제목이 흔한 낱말이거나 날짜인 것(가계부의 "택시", 일기의 "11월 30일 일요일")
-const NO_MENTION = new Set(['money', 'chore', 'shop', 'food', 'dinner', 'workout', 'ask', 'stress', 'todo', 'wtask', 'inbox', 'focus', 'diary', 'quiz']);
+const NO_MENTION = new Set(['money', 'chore', 'shop', 'food', 'dinner', 'workout', 'ask', 'stress', 'todo', 'wtask', 'inbox', 'focus', 'diary', 'quiz', 'file']);
 const COMMON = new Set(['제목 없음', '아이디어', '회의록', '스크랩', '가계부', '장보기', '집안일', '레시피', '자료실', '할 일', '수신함', '오늘의 문제']);
 const wordChar = (c: string) => /[0-9A-Za-z가-힣]/.test(c);
 // 언급으로 찾을 만한 제목인지: 빈칸을 뺀 글자가 세 자 이상이고, 숫자와 기호뿐이 아니며, 흔한 말이 아니어야 한다

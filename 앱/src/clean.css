@@ -422,8 +422,8 @@
   .ppl-rec{background:var(--card);box-shadow:none;border-radius:var(--r-md)}
   .ppl-rec .btn:not(.p):not(.q){background:var(--surface-2)} .ppl-rec .btn:not(.p):not(.q):hover{background:var(--surface-3)}
   .ppl-h h2{font-weight:800;letter-spacing:-.03em}
-  .onto-map{background:var(--surface-2);box-shadow:none;border-radius:var(--r-lg)}
-  .oe text,.on-n text{stroke:var(--surface-2)}
+  .onto-map{background:var(--surface-2);background-image:radial-gradient(color-mix(in oklab,var(--ink) 8%,transparent) 1px,transparent 1.4px);background-size:22px 22px;box-shadow:none;border-radius:var(--r-lg)}
+  .on-n text{stroke:var(--surface-2)}
   .onto-l{border-top:0}
   .onto-r{border-bottom:0;border-radius:12px}
   .onto-r:hover{background:var(--surface-2)}

@@ -6,6 +6,8 @@ import { addDays } from './chores';
 import { EXPLORE, EXPLORE_NAME, exploreHidden, MENU_GROUPS, menuHidden, monthRange, periodOf, prefsOf, sortByOrder } from './prefs';
 import { plainText } from './md';
 import { layoutCards, moveCard, shownIn } from './start';
+import { reviewCount, SpendReview } from './ReviewViews';
+import { allTodoOn } from './AllTodo';
 import { addRec, allRecs, holidaySet, kindList, patchRec, recsOf, S, showToast, useV } from './store';
 import { Ck, Empty, go, Ico, KIND_ICON, kindHue, openDrill, openRec, SAMPLE, Seg, setSpace, setUI, Stars, UI, useUI, vt } from './ui';
 import { ExploreHide, exploreOn, HiddenNewLine, HideButton, isHidden, moveGroupBy, moveKindBy, setMenuEdit, UpDown } from './MenuEdit';
@@ -28,7 +30,7 @@ import { DueBody, dueDrill, MeetBody, meetState, overDrill, PackBody, packNow, p
 
 const PRIO: Record<string, number> = { 높음: 0, 보통: 1, 낮음: 2 };
 // 오늘의 발자취로 세지 않는 종류: 따로 카드가 있거나(할 일, 집안일, 저녁 메뉴), 날짜가 쓴 날이 아닌 것(재료의 유통기한, 장보기, 레시피)
-const NOT_TRACE = ['chore', 'todo', 'stress', 'ask', 'food', 'shop', 'dinner', 'recipe', 'focus', 'inbox'];
+const NOT_TRACE = ['chore', 'todo', 'stress', 'ask', 'food', 'shop', 'dinner', 'recipe', 'focus', 'inbox', 'file'];
 // 메뉴에 보이는 종류인지. 설정에서 숨긴 종류의 카드와 숫자는 오늘 화면에도 내지 않는다
 const kindOn = (id: string, hidden: string[]) => shownIn(id, hidden) && !S.kinds.get(id)?.hidden;
 
@@ -73,7 +75,9 @@ export function Today() {
   const cards: { id: string; title: string; now: boolean; n?: number; sum?: string; cls?: string; method?: MethodKey; body: ReactNode }[] = [];
   const focus = focusState(), tray = trayList(), tidy = tidyState();
   const inbox = inboxCount(), quiz = quizToday(), dinner = ['food', 'recipe', 'dinner', 'shop'].some(on) ? dinnerState() : null, waiting = askWaiting();
-  if (inbox) cards.push({ id: 'inbox', title: '결재함', now: true, n: inbox, body: <InboxBody /> });
+  // 결재함: 내 결정을 기다리는 것을 한곳에 모은다. 클로드가 정하지 못한 요청과 관계 제안(InboxBody)이 먼저이고, 그 아래에 확인할 지출을 묶음 하나로 둔다(ReviewViews.tsx. 한 줄로 접혀 있다가 누르면 펼친다. 건수가 많아도 결재함을 덮지 않게)
+  const spendQ = !work && on('money') ? reviewCount() : 0;
+  if (inbox || spendQ) cards.push({ id: 'inbox', title: '결재함', now: true, n: inbox + spendQ, body: <>{inbox ? <InboxBody /> : null}{spendQ ? <SpendReview limit={5} start={!inbox} /> : null}</> });
   // 오늘의 핵심 3가지(할 일을 켜 두었을 때), 수신함(글이 있을 때), 정리할 메모(임시 메모가 쌓였을 때)
   if (focus) cards.push({ id: 'focus', title: '오늘의 핵심 3가지', now: focus.now, sum: focus.sum, cls: 'fc', method: 'mit', body: <FocusBody /> });
   const ws = work ? workState() : null;
@@ -155,7 +159,8 @@ export const hasWork = () => kindList().some(k => k.space === 'work');
 // 설정의 메뉴에서 숨긴 종류는 빼고, 정해 둔 순서로 늘어놓는다. 처음 고르기를 거친 사람에게는 클로드 요청이 생긴 뒤에만 그 종류를 보여 준다
 // 수신함과 핵심 3가지와 반복 업무는 기록이 생긴 뒤에만 메뉴에 보인다(쓰지 않는 사람의 메뉴가 늘지 않게). 들어가는 길은 오늘 화면의 카드다
 // 사람과 장소는 기본으로 메뉴에 내놓지 않는다(prefs.ts의 OFF_MENU. 사람과 장소 화면에서 다루고, 메뉴 편집에서 켤 수 있다)
-const LAZY = ['inbox', 'focus', 'wpack'];
+// 수신함은 비어 있어도 늘 보인다(2026-12-01 밤, 사용자 요청: 모아 두고 처리하는 자리는 늘 보이게)
+const LAZY = ['focus', 'wpack', 'file'];
 // withHidden: 메뉴 편집 중에는 설정에서 숨긴 종류도 함께 보여 다시 켤 수 있게 한다. 묶음의 차례는 설정의 묶음 순서(nav.groups)를 따른다
 export function groupedKinds(withHidden = false) { const work = UI.space === 'work' && hasWork(), p = prefsOf(S.settings); const ks = sortByOrder(kindList().filter(k => !k.hidden && !k.sub && (withHidden || !menuHidden(p, k.id)) && (k.id !== 'stress' || recsOf('stress').length > 0) && (k.id !== 'ask' || !S.settings.started || recsOf('ask').length > 0) && (!LAZY.includes(k.id) || (recsOf(k.id).length > 0 && shownIn(k.id, p.hidden)))).filter(k => k.id === 'ask' || k.id === 'event' || (k.space === 'work') === work), p.order); return p.groups.map(g => [g, ks.filter(k => (work && k.id === 'event' ? '업무' : groupOf(k)) === g)] as const).filter(x => x[1].length); }
 // 일정은 두 공간에서 함께 쓰는 종류다(클로드 요청처럼). 개인 공간에서는 생활 묶음, 업무 공간에서는 업무 묶음에 보인다. 기록은 만든 공간을 기록의 space에 적는다
@@ -171,7 +176,7 @@ export function Menu() {
         {edit ? <button className="btn p sm" onClick={() => setMenuEdit(false)}>완료</button> : <><button className="btn sm" onClick={() => setUI({ guide: true })}><Ico k="book" />설명서</button><button className="btn sm" onClick={() => setMenuEdit(true)}><Ico k="tune" />메뉴 편집</button></>}</div></div>
     <div className="body menu">{edit ? null : <HiddenNewLine />}<FavMore />{edit ? <p className="med-note">묶음과 종류 옆의 화살표로 순서를 바꾸고, 눈 모양 버튼으로 숨기거나 다시 표시합니다. 순서와 숨김 설정은 모든 기기에 적용됩니다.</p> : null}
       {/* 찾아보기: 캘린더는 늘 보이고, 나머지는 메뉴 편집에서 숨길 수 있다(옆 메뉴와 같은 값 nav.hidden의 @insights 따위) */}
-      <div><div className="gh">{EXPLORE_NAME}</div><div className="mgrid">{edit ? null : row('calendar', 'cal', '캘린더', () => go('calendar'), undefined, 262)}
+      <div><div className="gh">{EXPLORE_NAME}</div><div className="mgrid">{edit ? null : row('calendar', 'cal', '캘린더', () => go('calendar'), undefined, 262)}{edit || !allTodoOn() ? null : row('todos', 'todo', '모든 할 일', () => go('todos'), undefined, 240)}
         {EXPLORE.filter(([r]) => exploreOn(r, { para: paraOn, people: peopleOn, ontology: ontologyOn }) && (edit || !exploreHidden(hidden, r))).map(([r, icon, name]) => edit
           ? <div key={r} className="mrow med-m" style={{ '--th': EX_HUE[r] } as any} {...(exploreHidden(hidden, r) ? { 'data-off': '' } : {})}><span className="mi"><Ico k={icon} /></span><b>{name}</b><ExploreHide route={r} name={name} /></div>
           : row(r, icon, name, () => go(r), undefined, EX_HUE[r]))}</div></div>

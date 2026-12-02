@@ -1,11 +1,12 @@
 // 앱의 틀: 옆 막대, 본문, 아래 탭 막대, 그리고 위에 뜨는 창들
 import { useEffect, useRef } from 'react';
-import { allRecs, hideToast, recsOf, S, undo, useToast, useV } from './store';
+import { allRecs, hideToast, recsOf, S, redo, undo, useToast, useV } from './store';
 import { syncedOnce, useSync } from './sync';
 import { EXPLORE, EXPLORE_FOLD, EXPLORE_NAME, exploreHidden, prefsOf } from './prefs';
 import { shouldAsk, tabsFor } from './start';
 import { closeWelcome, Welcome } from './Welcome';
 import { Crash } from './Crash';
+import { AllTodo, allTodoOn } from './AllTodo';
 import { closeDrill, go, Ico, KIND_ICON, Mark, SAMPLE, Seg, setSpace, setUI, UI, useRoute, useUI } from './ui';
 import { KindPage } from './KindPage';
 import { Sheet } from './Sheet';
@@ -44,6 +45,8 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); setUI({ cap: false }); if (route === 'search') document.getElementById('search-in')?.focus(); else openSearch(); return; }
       if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !ui.open && !ui.cap && !ui.kindForm && !ui.welcome) { e.preventDefault(); if (route === 'search') document.getElementById('search-in')?.focus(); else openSearch(); return; }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setUI({ cap: !ui.cap }); return; }
+      // ⌘Z는 실행 취소, ⌘⇧Z(윈도우 키보드는 Ctrl+Y도)는 다시 실행. 글을 쓰는 칸에서는 브라우저의 것에 맡긴다
+      if ((e.metaKey || e.ctrlKey) && !typing && ((e.key.toLowerCase() === 'z' && e.shiftKey) || (e.ctrlKey && e.key.toLowerCase() === 'y'))) { e.preventDefault(); redo(); return; }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); undo(); return; }
       if (e.key === 'Escape') { if (ui.guide) { setUI({ guide: false }); return; } if (ui.pick) closePicker(); else if (ui.welcome) closeWelcome(); else if (ui.ingest) setUI({ ingest: false }, true); else if (ui.cap) setUI({ cap: false }); else if (ui.kindForm) setUI({ kindForm: false }, true); else if (ui.open) { (document.activeElement as HTMLElement)?.blur?.(); setUI({ open: null }, true); } else if (ui.drill.length) closeDrill(); else if (ui.menuEdit) setMenuEdit(false); }
     };
@@ -60,7 +63,7 @@ export function App() {
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
   }, []);
   if (!S.ready) return <div className="boot"><Mark />결</div>;
-  const page = route === 'today' ? <Today /> : route === 'settings' ? <Settings /> : route === 'menu' ? <Menu /> : route === 'tags' ? <Tags /> : route === 'para' ? <ParaPage /> : route === 'people' ? <PeoplePage /> : route === 'ontology' ? <OntologyPage /> : route === 'insights' ? <Insights /> : route === 'search' ? <SearchPage /> : route === 'tables' ? <TablesPage /> : route === 'calendar' ? <CalendarPage /> : route === 'works' ? <KindPage id="works" key="works" /> : route === 'know' ? <KindPage id="know" key="know" /> : route.startsWith('k/') ? <KindPage id={route.slice(2)} key={route} /> : <Today />;
+  const page = route === 'today' ? <Today /> : route === 'settings' ? <Settings /> : route === 'menu' ? <Menu /> : route === 'tags' ? <Tags /> : route === 'para' ? <ParaPage /> : route === 'people' ? <PeoplePage /> : route === 'ontology' ? <OntologyPage /> : route === 'insights' ? <Insights /> : route === 'search' ? <SearchPage /> : route === 'tables' ? <TablesPage /> : route === 'calendar' ? <CalendarPage /> : route === 'todos' ? <AllTodo /> : route === 'works' ? <KindPage id="works" key="works" /> : route === 'know' ? <KindPage id="know" key="know" /> : route.startsWith('k/') ? <KindPage id={route.slice(2)} key={route} /> : <Today />;
   // 지식 표는 PARA 화면과 함께 PARA 메뉴로 들어간다(옆 막대에 메뉴를 늘리지 않는다)
   const nb = (r: string, icon: string, name: string, n?: number) => <button key={r} onClick={() => go(r)} {...(route === r || (r === 'para' && route === 'know') ? { 'aria-current': 'page' as const } : {})}><Ico k={icon} />{name}{n ? <span className="n">{n}</span> : null}</button>;
   // 아래 탭 막대: 오늘과 더보기 사이의 세 칸은 메뉴에 켜 둔 종류에서 고른다
@@ -77,6 +80,7 @@ export function App() {
           {/* 오늘과 캘린더는 늘 보인다. 나머지는 찾아보기 묶음에 들어 접고 숨길 수 있다(사람과 장소, 온톨로지는 관련 기록이 있을 때만) */}
           {nb('today', 'today', '오늘')}
           {nb('calendar', 'cal', '캘린더')}
+          {allTodoOn() ? nb('todos', 'todo', '모든 할 일') : null}
           {explore.length ? <div className="ng exg" {...(exFold ? { 'data-fold': '' } : {})}>
             {ui.menuEdit ? <div className="ngl med-g"><span>{EXPLORE_NAME}</span></div>
               : <button className="ngl" aria-expanded={!exFold} aria-label={`${EXPLORE_NAME} 묶음, ${explore.length}개`} onClick={() => toggleFold(EXPLORE_FOLD)}><Ico k="down" cls="i fa" />{EXPLORE_NAME}{exFold ? <span className="n">{explore.length}</span> : null}</button>}

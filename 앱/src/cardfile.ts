@@ -3,7 +3,7 @@
 // 칸 짐작: 머리글 줄을 찾아(앞에 제목 줄이 몇 줄 있어도) 날짜, 가맹점(제목), 금액, 취소 여부 칸을 짐작한다. 사용자가 화면에서 고친다.
 // 가져오기 계획(cardPlan): 들어갈 지출, 이미 있어 건너뛸 것(같은 날짜, 같은 금액, 같은 가맹점), 취소와 환불(같은 파일의 원래 결제와 함께 뺀다), 금액이 0원이거나 없는 줄, 날짜를 읽지 못한 줄.
 // 분류는 이미 쓰던 가맹점의 분류를 따르고, 처음 보는 가맹점은 빠른 입력의 규칙(capture.ts의 guessCat)으로 짐작한다. logic.test.ts로 시험한다. 화면은 LedgerViews.tsx
-import { Rec } from './model';
+import { Rec, toReview } from './model';
 import { parseAmount, parseCsv, parseDate } from './csv';
 import { guessCat } from './capture';
 import { isZip, readerOf, zipData, zipIndex } from './zip';
@@ -127,21 +127,39 @@ const key = (date: string, amount: number, title: string) => `${date}|${Math.rou
 export const shopNorm = norm, spendKey = key;
 // 문자의 가맹점 이름은 뒤가 잘려 온다. 한쪽이 다른 쪽의 앞부분이면(두 글자 이상) 같은 가맹점으로 본다. 문자로 들어온 지출과 견줄 때만 쓴다
 export const sameShop = (a: string, b: string): boolean => { const x = norm(a), y = norm(b); return x === y || (Math.min(x.length, y.length) >= 2 && (x.startsWith(y) || y.startsWith(x))); };
+// 가맹점 기억(2026-12-01, 사용자 요청): 같은 가맹점의 지출 가운데 가장 최근에 고친 것의 분류, 태그, 제목. 카드 문자로 들어오는 지출이 이것을 따른다
+// 문자로 들어온 지출은 제목을 고쳐도 문자에 적힌 가맹점(숨은 값 smsOf.t)으로 찾는다. 앱이 분류를 짐작만 하고 사용자가 아직 확인하지 않은 지출(model.ts의 toReview)은 기억으로 치지 않는다
+export interface ShopMemo { cat: string; tags: string[]; title: string; at: number }
+export function shopMemo(money: Rec[]): Map<string, ShopMemo> {
+  const last = new Map<string, ShopMemo>();
+  for (const r of money) if (!r.deleted && r.props.flow !== '수입' && !toReview(r)) {
+    const raw = typeof r.props.smsOf?.t === 'string' && r.props.smsOf.t ? r.props.smsOf.t : r.title, at = r.updatedAt || 0;
+    const m: ShopMemo = { cat: String(r.props.cat || ''), tags: Array.isArray(r.props.tags) ? r.props.tags.filter((x: unknown) => typeof x === 'string').slice(0, 10) : [], title: String(r.title || ''), at };
+    for (const k of new Set([norm(raw), norm(r.title)])) { if (!k) continue; const o = last.get(k); if (!o || at > o.at) last.set(k, m); }
+  }
+  return last;
+}
 // 이미 쓰던 가맹점의 분류(가장 최근에 고친 것)
 export function shopCats(money: Rec[]): Map<string, string> {
   const last = new Map<string, { cat: string; at: number }>();
-  for (const r of money) if (!r.deleted && r.props.flow !== '수입' && r.props.cat) { const t = norm(r.title), o = last.get(t), at = r.updatedAt || 0; if (!o || at > o.at) last.set(t, { cat: String(r.props.cat), at }); }
+  for (const r of money) if (!r.deleted && r.props.flow !== '수입' && r.props.cat && !toReview(r)) { const t = norm(r.title), o = last.get(t), at = r.updatedAt || 0; if (!o || at > o.at) last.set(t, { cat: String(r.props.cat), at }); }
   return new Map([...last].map(([k, v]) => [k, v.cat]));
 }
-// 분류 제안: 같은 가맹점에 쓰던 분류를 따르고, 처음 보는 가맹점은 빠른 입력의 규칙으로 짐작한다(분류 선택지에 없는 짐작은 기타)
-export function catFor(title: string, last: Map<string, string>, cats: string[]): { cat: string; from: 'same' | 'guess' } {
+// 사용자가 정한 분류 규칙(설정의 spendRules) 가운데 가맹점 이름에 그 말이 들어 있는 것. 여럿이면 긴 말이 먼저다
+export interface CatRule { w: string; cat: string; tags?: string[] }
+export function ruleFor(title: string, rules: CatRule[] = []): CatRule | undefined {
+  const t = norm(title); return [...rules].filter(r => norm(r.w).length >= 2 && r.cat).sort((a, b) => norm(b.w).length - norm(a.w).length).find(r => t.includes(norm(r.w)));
+}
+// 분류 제안: 사용자가 정한 규칙이 먼저이고, 다음은 같은 가맹점에 쓰던 분류, 처음 보는 가맹점은 빠른 입력의 규칙으로 짐작한다(분류 선택지에 없는 짐작은 기타)
+export function catFor(title: string, last: Map<string, string>, cats: string[], rules: CatRule[] = []): { cat: string; from: 'same' | 'guess' | 'rule' } {
+  const ru = ruleFor(title, rules); if (ru) return { cat: ru.cat, from: 'rule' };
   const same = last.get(norm(title)), g = guessCat(title);
   return { cat: same ?? (cats.includes(g) || g === '기타' ? g : '기타'), from: same ? 'same' : 'guess' };
 }
-export interface CardAdd { row: CardRow; cat: string; from: 'same' | 'guess' }
+export interface CardAdd { row: CardRow; cat: string; from: 'same' | 'guess' | 'rule' }
 export interface CardPlan { add: CardAdd[]; dup: CardRow[]; cancel: CardRow[]; paired: number; alone: number; zero: CardRow[]; bad: CardRow[]; sum: number; from: string | null; to: string | null }
 // money: 지금 있는 가계부 기록. cats: 가계부의 분류 선택지(이미 쓰던 분류가 선택지에 없으면 그래도 그 분류를 쓴다)
-export function cardPlan(rows: CardRow[], money: Rec[], cats: string[]): CardPlan {
+export function cardPlan(rows: CardRow[], money: Rec[], cats: string[], rules: CatRule[] = []): CardPlan {
   const p: CardPlan = { add: [], dup: [], cancel: [], paired: 0, alone: 0, zero: [], bad: [], sum: 0, from: null, to: null };
   const ok: CardRow[] = [], minus: CardRow[] = [];
   for (const r of rows) {
@@ -165,7 +183,7 @@ export function cardPlan(rows: CardRow[], money: Rec[], cats: string[]): CardPla
     const k = key(r.date!, r.amount!, r.title), n = have.get(k) || 0, dk = `${r.date}|${Math.round(r.amount!)}`, sl = bySms.get(dk) || [], si = sl.findIndex(t => sameShop(t, r.title));
     if (n > 0) { have.set(k, n - 1); if (si >= 0 && norm(sl[si]) === norm(r.title)) sl.splice(si, 1); p.dup.push(r); continue; }
     if (si >= 0) { const hk = key(r.date!, r.amount!, sl[si]); have.set(hk, Math.max(0, (have.get(hk) || 0) - 1)); sl.splice(si, 1); p.dup.push(r); continue; }
-    const c = catFor(r.title, last, cats);
+    const c = catFor(r.title, last, cats, rules);
     p.add.push({ row: r, cat: c.cat, from: c.from });
     p.sum += r.amount!; if (!p.from || r.date! < p.from) p.from = r.date; if (!p.to || r.date! > p.to) p.to = r.date;
   }
@@ -173,4 +191,4 @@ export function cardPlan(rows: CardRow[], money: Rec[], cats: string[]): CardPla
   return p;
 }
 // 가져올 지출 기록 하나. 숨은 값 imp: 가져온 묶음의 표시(같은 가져오기로 들어간 지출을 알아볼 때)
-export const cardRec = (a: CardAdd, cat: string, pay: string, imp: string) => ({ kind: 'money', title: a.row.title.slice(0, 80), props: { amount: a.row.amount, flow: '지출', cat, pay, date: a.row.date, tags: [], imp } });
+export const cardRec = (a: CardAdd, cat: string, pay: string, imp: string) => ({ kind: 'money', title: a.row.title.slice(0, 80), props: { amount: a.row.amount, flow: '지출', cat, pay, date: a.row.date, tags: [], imp, ...(a.from === 'guess' && cat === '기타' ? { catq: '기타' } : {}) } }); // catq: 분류를 맞히지 못한 지출(model.ts의 CATQ)

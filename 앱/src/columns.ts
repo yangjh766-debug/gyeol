@@ -8,7 +8,15 @@ import { CHK_KEY, CHK_PROP, chkPct } from './progress';
 export interface Col { id: string; name: string; type: Prop['type'] | 'kind' | 'ru' | 'fx' | 'chk' | 'par' | 'tbl'; p?: Prop; d?: Rollup; f?: Formula }
 export const PAR_COL: Col = { id: '@par', name: '기록', type: 'par' }, TBL_COL: Col = { id: '@tbl', name: '표', type: 'tbl' };
 // 보기마다의 칸 설정. order는 칸 id의 차례(빠진 칸은 기본 차례로 뒤), hide는 숨긴 칸, calc는 합계 줄의 계산
-export interface ColState { order?: string[]; hide?: string[]; calc?: Record<string, CalcFn> }
+// w: 사용자가 머리 칸의 경계를 끌어 정한 칸 너비(px, 칸 id별. 제목 칸은 title). 없으면 유형에 따른 기본 너비
+export interface ColState { order?: string[]; hide?: string[]; calc?: Record<string, CalcFn>; w?: Record<string, number> }
+export const COL_W_MIN = 56, COL_W_MAX = 720;
+export const clampW = (n: number): number => Math.max(COL_W_MIN, Math.min(COL_W_MAX, Math.round(n)));
+// 칸 하나의 너비를 정하거나(n) 원래대로 돌린다(null)
+export function setColW(s: ColState, id: string, n: number | null): ColState {
+  const w = { ...(s.w || {}) }; if (n == null) delete w[id]; else w[id] = clampW(n);
+  const { w: _old, ...rest } = s; return Object.keys(w).length ? { ...rest, w } : rest;
+}
 export type CalcFn = 'sum' | 'avg' | 'count' | 'filled' | 'none';
 export const CALC_LABEL: Record<CalcFn, string> = { sum: '합계', avg: '평균', count: '개수', filled: '채워진 비율', none: '계산 안 함' };
 
@@ -71,8 +79,9 @@ export function colStateOf(x: any): ColState {
   if (!x || typeof x !== 'object') return {};
   const ids = (a: any) => Array.isArray(a) ? a.filter((v: any) => typeof v === 'string').slice(0, 200) : undefined;
   const calc = x.calc && typeof x.calc === 'object' ? Object.fromEntries(Object.entries(x.calc).filter(([, v]) => typeof v === 'string' && v in CALC_LABEL)) as Record<string, CalcFn> : undefined;
-  return { ...(ids(x.order)?.length ? { order: ids(x.order) } : {}), ...(ids(x.hide)?.length ? { hide: ids(x.hide) } : {}), ...(calc && Object.keys(calc).length ? { calc } : {}) };
+  const w = x.w && typeof x.w === 'object' ? Object.fromEntries(Object.entries(x.w).filter(([, v]) => typeof v === 'number' && Number.isFinite(v)).slice(0, 200).map(([k, v]) => [k, clampW(v as number)])) as Record<string, number> : undefined;
+  return { ...(ids(x.order)?.length ? { order: ids(x.order) } : {}), ...(ids(x.hide)?.length ? { hide: ids(x.hide) } : {}), ...(calc && Object.keys(calc).length ? { calc } : {}), ...(w && Object.keys(w).length ? { w } : {}) };
 }
-export const emptyCols = (s: ColState) => !s.order?.length && !s.hide?.length && !Object.keys(s.calc || {}).length;
+export const emptyCols = (s: ColState) => !s.order?.length && !s.hide?.length && !Object.keys(s.calc || {}).length && !Object.keys(s.w || {}).length;
 // 종류에 있는 칸만 남긴다(지운 속성의 설정은 버리지 않고 두어도 되지만, 저장한 보기에 담을 때는 정리한다)
-export const pruneCols = (s: ColState, k: Kind): ColState => { const ok = new Set(allCols(k.props, k.rollups, k.formulas, true, [PAR_COL, TBL_COL]).map(c => c.id)); return { ...(s.order?.length ? { order: s.order.filter(x => ok.has(x)) } : {}), ...(s.hide?.length ? { hide: s.hide.filter(x => ok.has(x)) } : {}), ...(s.calc ? { calc: Object.fromEntries(Object.entries(s.calc).filter(([k]) => ok.has(k))) as Record<string, CalcFn> } : {}) }; };
+export const pruneCols = (s: ColState, k: Kind): ColState => { const ok = new Set(allCols(k.props, k.rollups, k.formulas, true, [PAR_COL, TBL_COL]).map(c => c.id)); return { ...(s.w ? (w => Object.keys(w).length ? { w } : {})(Object.fromEntries(Object.entries(s.w).filter(([id]) => id === 'title' || ok.has(id)))) : {}), ...(s.order?.length ? { order: s.order.filter(x => ok.has(x)) } : {}), ...(s.hide?.length ? { hide: s.hide.filter(x => ok.has(x)) } : {}), ...(s.calc ? { calc: Object.fromEntries(Object.entries(s.calc).filter(([k]) => ok.has(k))) as Record<string, CalcFn> } : {}) }; };

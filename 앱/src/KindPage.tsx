@@ -1,6 +1,7 @@
 // 종류 하나를 여는 화면. 보기 고르기, 저장된 보기(알약), 말로 보기와 계산 칸 만들기, 필터, 그룹, 속성 추가를 맡는다.
 import { upcoming } from './event';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { recall, remember } from './device';
 import { Filter, fmt, Formula, josa, Kind, KIND_PROP, Op, Prop, PropType, Rec, relIds, Rollup, TITLE, today, TYPE_LABEL, VIEW_LABEL, ViewId, wday, WORKS } from './model';
 import { applyFilters, CHK_OPS, filterLabel, okFilter, OPS, orGroup, REL_KEY, REL_PROP, Sort, sortRecs } from './query';
 import { anyChecks, CHK_KEY, CHK_PROP } from './progress';
@@ -24,10 +25,13 @@ import { boardProps, dateProps, rowInfo, tableViews, tvOf, withTv } from './tvie
 import { DateField, Method, Pop, Select } from './inputs';
 import { Chores, Ledger } from './special';
 import { LinkMap, ZettelIntro } from './ZettelViews';
+import { DocMap, DocsLine } from './DocViews';
+import { settingsJump } from './PullViews';
 import { ObsidianPanel } from './ImportViews';
 import { CardImport } from './LedgerViews';
 import { WeekView } from './WeekPlan';
 import { TrayBody } from './InboxList';
+import { SpendReview } from './ReviewViews';
 import { HandwritingAdd } from './IntakeViews';
 import { ARCHIVE, hasPara, isArchived } from './para';
 import { ParaSwitch } from './ParaViews';
@@ -90,7 +94,11 @@ export function KindPage({ id }: { id: string }) {
   // 아이폰 폭의 필터 창을 열면 창으로 초점을 옮긴다(Esc로 닫을 수 있게)
   useEffect(() => { if (fform && narrow) (document.querySelector('.fsh-b') as HTMLElement | null)?.focus({ preventScroll: true }); }, [fform, narrow]);
   let st = mem.get(id);
-  if (!st) { const fixed = prefsOf(S.settings).views[id] as ViewId | undefined, v = fixed && views.includes(fixed) ? fixed : savedView(id); const old = savedState(id); st = { view: v && views.includes(v) ? v : views[0], filters: Array.isArray(old?.filters) ? old!.filters!.filter(f => okFilter(f)) : [], cs: know && !old?.cs ? { hide: KNOW_HIDE } : colStateOf(old?.cs), sort: old?.sort && typeof old.sort.key === 'string' ? old.sort : DEF, group: typeof old?.group === 'string' ? old.group : '', boardBy: typeof old?.boardBy === 'string' ? old.boardBy : '' }; mem.set(id, st); }
+  if (!st) { const fixed = prefsOf(S.settings).views[id] as ViewId | undefined, v = fixed && views.includes(fixed) ? fixed : savedView(id); const old0 = savedState(id);
+    // 클로드 요청은 처음 한 번 완료된 요청을 숨기는 필터를 건다(2026-12-01 밤, 사용자 요청: 쌓이기만 한다. 지우지 않고 숨긴다). 필터를 지우면 지난 요청이 다시 보이고, 그 뒤에는 사용자가 정한 대로 둔다
+    const old = id === 'ask' && !recall('ask-hide-done', false) ? { ...(old0 || {}), filters: [...(Array.isArray(old0?.filters) ? old0!.filters!.filter(f => !(f.key === 'status' && f.value === '@done')) : []), { key: 'status', op: 'not', value: '@done' } as Filter] } : old0;
+    if (id === 'ask') remember('ask-hide-done', true);
+    st = { view: v && views.includes(v) ? v : views[0], filters: Array.isArray(old?.filters) ? old!.filters!.filter(f => okFilter(f)) : [], cs: know && !old?.cs ? { hide: KNOW_HIDE } : colStateOf(old?.cs), sort: old?.sort && typeof old.sort.key === 'string' ? old.sort : DEF, group: typeof old?.group === 'string' ? old.group : '', boardBy: typeof old?.boardBy === 'string' ? old.boardBy : '' }; mem.set(id, st); }
   if (!views.includes(st.view)) st.view = views[0];
   // 종류의 보기 설정: 기록 안의 표는 그대로 따르고, 다른 종류는 클로드나 말로 정한 보기가 이 기기가 따른 때보다 늦으면 한 번 따른다(보기, 칸반 기준, 필터, 정렬, 그룹)
   const tv = kind?.tv, tvNow = sub && kind ? tvOf(kind, views) : null;
@@ -143,7 +151,7 @@ export function KindPage({ id }: { id: string }) {
   const selects = sub && kind ? boardProps(kind) : props.filter(p => p.type === 'select' && p.key !== 'kind'), board = st.view === 'board';
   const boardBy = selects.find(p => p.key === st!.boardBy) || selects.find(p => p.key === 'status') || selects[0];
   const groupable = props.filter(p => ['select', 'rating', 'date', 'check'].includes(p.type)), groupBy = st.view === 'table' || st.view === 'wall' || st.view === 'list' ? groupable.find(p => p.key === st!.group) : undefined;
-  const special = ['chores', 'ledger', 'quad', 'photo', 'calendar', 'pantry', 'shop', 'graph', 'tray', 'week'].includes(st.view), own = OWN.includes(st.view);
+  const special = ['chores', 'ledger', 'quad', 'photo', 'calendar', 'pantry', 'shop', 'graph', 'tray', 'week', 'fmap'].includes(st.view), own = OWN.includes(st.view);
   const onSort = (k: string, dir?: 1 | -1) => upd({ sort: dir ? { key: k, dir } : st!.sort.key === k ? { key: k, dir: (st!.sort.dir * -1) as 1 | -1 } : { key: k, dir: ['title', 'kind', 'status', 'by'].includes(k) ? 1 : -1 } });
   const flabel = (f: Filter) => filterLabel(f, all, k => S.kinds.get(k)?.name, titleOf);
   const name = know ? '지식 표' : agg ? '작품' : kind!.name, unit = sub ? '줄' : '건', host = pid ? S.recs.get(pid) : undefined;
@@ -161,6 +169,7 @@ export function KindPage({ id }: { id: string }) {
     : know ? <Empty title="지식 기록이 아직 없습니다" action="빠른 입력" icon="plus" onAction={() => setUI({ cap: true })}>메모, 스크랩, 자료실, 책을 작성하면 한 표에 모아 유형, 읽기 상태, 중요도, 연결 수로 필터링하고 정렬할 수 있습니다. 빠른 입력에 링크를 붙여 넣으면 스크랩으로 저장됩니다.</Empty>
     : agg ? <Empty title="작품 기록이 아직 없습니다" action="빠른 입력" icon="plus" onAction={() => setUI({ cap: true })}>빠른 입력에 "오펜하이머 봤다 별 넷 반"처럼 적으면 영화, 책, 음악으로 분류하고 별점과 날짜까지 입력합니다.</Empty>
     : id === 'ask' ? <Empty title="아직 클로드에게 요청한 내용이 없습니다">{HINT.ask}</Empty>
+    : id === 'file' ? <Empty title="파일 기록이 아직 없습니다" action="설정 열기" icon="gear" onAction={() => { settingsJump.tab = 'data'; go('settings'); }}>설정의 자료에서 폴더의 문서 추가를 켜고 폴더를 추가한 뒤 지금 스캔을 누르면, 그 폴더의 문서가 파일 기록으로 추가되어 다른 기록과 연결됩니다.</Empty>
     : <Empty title={`${name} 기록이 아직 없습니다`} action={ADD[id] || '새 기록'} icon="plus" onAction={addNew}>{HINT[id] || '새 기록을 누르면 바로 적을 수 있습니다. 빠른 입력에 한 줄로 적어도 됩니다.'}</Empty>;
   // 이 화면이 따르는 방법의 이름(매트릭스 보기, 메모, 수신함)
   const method = st.view === 'quad' ? 'eisenhower' as const : id === 'note' ? 'zettel' as const : id === 'inbox' ? 'gtdIn' as const : null;
@@ -172,11 +181,11 @@ export function KindPage({ id }: { id: string }) {
   const more: MoreItem[] = [
     ...(table && (kind || know) && recs.length ? [{ label: sel ? '여러 줄 선택 끝내기' : '여러 줄 선택', icon: 'check', run: () => setSel(sel ? null : new Set()) }] : []),
     ...(recs.length ? [{ label: 'CSV 다운로드', icon: 'down', run: () => downloadCsv(kind, name, recs, shown, rollupsOf(id), tableAux) }] : []),
-    ...(kind && (!sub || pid) && !['ask', 'stress', 'focus'].includes(kind.id) ? [{ label: '자료로 줄 추가', icon: 'put', run: () => { setPanel('ing'); setFform(false); setWords(false); } }] : []),
-    ...(kind && (!sub || pid) ? [{ label: 'CSV 가져오기', icon: 'up', run: () => { setPanel('csv'); setFform(false); setWords(false); } }] : []),
+    ...(kind && (!sub || pid) && !['ask', 'stress', 'focus', 'file'].includes(kind.id) ? [{ label: '자료로 줄 추가', icon: 'put', run: () => { setPanel('ing'); setFform(false); setWords(false); } }] : []),
+    ...(kind && (!sub || pid) && kind.id !== 'file' ? [{ label: 'CSV 가져오기', icon: 'up', run: () => { setPanel('csv'); setFform(false); setWords(false); } }] : []),
     ...(id === 'note' ? [{ label: '옵시디언에서 가져오기', icon: 'up', run: () => { setPanel('obs'); setFform(false); setWords(false); } }] : []),
     ...(id === 'money' ? [{ label: '카드 내역 가져오기', icon: 'up', run: () => { setPanel('card'); setFform(false); setWords(false); } }] : []),
-    ...(kind && !sub && !['ask', 'inbox', 'stress'].includes(kind.id) ? [{ label: kind.tpl ? '템플릿 편집' : '템플릿 만들기', icon: 'note', run: () => { setPanel('tpl'); setFform(false); setWords(false); } }] : []),
+    ...(kind && !sub && !['ask', 'inbox', 'stress', 'file'].includes(kind.id) ? [{ label: kind.tpl ? '템플릿 편집' : '템플릿 만들기', icon: 'note', run: () => { setPanel('tpl'); setFform(false); setWords(false); } }] : []),
     ...(hiddenN ? [{ label: `숨긴 칸 ${hiddenN}개 다시 보기`, icon: 'eye', run: () => upd({ cs: { ...st!.cs, hide: [] } }) }] : []),
   ];
   const handBtn = <button className="tool" aria-expanded={hand} onClick={() => { setHand(!hand); setFform(false); setWords(false); }}><Ico k="photo" />손글씨 사진 올리기</button>;
@@ -187,6 +196,7 @@ export function KindPage({ id }: { id: string }) {
       {sub ? <div className="tools">{views.length > 1 ? <Seg value={st.view} label="보기" options={views.map(v => [v, VIEW_LABEL[v]])} onChange={v => { if (v !== st.view) setSubTv({ v }); }} /> : null}{host && !host.deleted ? <FavStar fav={{ t: 'table', kind: id, parent: host.id }} name={`${name} 표`} cls="btn sm" /> : null}{host && !host.deleted ? <button className="btn sm" onClick={() => openRec(host.id)}><Ico k="left" />{host.title || '제목 없음'} 열기</button> : null}</div> : know ? <div className="tools"><ParaSwitch on="know" /></div> : views.length > 1 ? <div className="tools"><Seg value={st.view} options={views.map(v => [v, v === 'ledger' ? '달마다' : VIEW_LABEL[v]])} onChange={v => upd({ view: v }, true)} /></div> : null}</div>
     <div className="body">
       {id === 'note' ? <ZettelIntro /> : null}
+      {id === 'file' ? <DocsLine /> : null}
       {/* 도구 줄 하나: 왼쪽은 보기 알약, 오른쪽은 필터와 그룹. 아이폰 폭에서는 한 줄로 이어 옆으로 넘기고, 그룹은 필터 창 안으로 들어간다 */}
       {lzOn || barOn ? <div className="ktools">
         {lzOn ? <div className="lz" role="group" aria-label="보기">
@@ -219,7 +229,7 @@ export function KindPage({ id }: { id: string }) {
       {pform && kind ? <PropForm kind={kind} hidden={every.filter(c => st!.cs.hide?.includes(c.id))} onShow={cid => upd({ cs: showCol(st!.cs, cid) })} onClose={() => setPform(false)} /> : null}
       {hand && id === 'inbox' ? <HandwritingAdd /> : null}
       {st.view === 'table' ? <Table recs={recs} cols={shown} every={every} kind={kind} groupBy={groupBy} sort={st.sort} onSort={onSort} onAddProp={kind ? () => { setPform(!pform); setWords(false); } : undefined} ru={ru} filters={st.filters} empty={emptyEl} cs={st.cs} onCols={cs => upd({ cs })} sel={kind || know ? sel : null} onSel={setSel} {...(know ? { cellOf: knowCell } : {})} {...(extra.length ? { aux: tableAux } : {})}
-        {...(sub ? { unit: '줄', newLabel: '새 줄', ...(pid ? { onNew: () => addRow(id, pid) } : { noNew: true }) } : {})} />
+        {...(sub ? { unit: '줄', newLabel: '새 줄', ...(pid ? { onNew: () => addRow(id, pid) } : { noNew: true }) } : id === 'file' ? { noNew: true } : {})} />
         : emptyEl && !own && (!board || boardBy) && !(sub && pid && (board || st.view === 'calendar') && !base.length) ? emptyEl
         : st.view === 'wall' ? <Wall recs={recs} groupBy={groupBy} />
         : st.view === 'board' ? <Board recs={recs} by={boardBy} {...(sub ? { unit: '줄', info: (r: Rec) => rowInfo(kind!, r, [boardBy?.key || '']), ...(pid && boardBy ? { onNew: (v: string | null, t: string) => { addRow(id, pid, { title: t, props: v == null ? {} : { [boardBy.key]: v } }); } } : {}) } : {})} />
@@ -231,13 +241,14 @@ export function KindPage({ id }: { id: string }) {
         : st.view === 'pantry' ? <Pantry recs={recs} />
         : st.view === 'shop' ? <ShopList recs={recs} />
         : st.view === 'graph' ? <LinkMap recs={recs} home={id} />
-        : st.view === 'tray' ? <TrayBody />
+        : st.view === 'fmap' ? <DocMap recs={recs} />
+        : st.view === 'tray' ? <><SpendReview limit={8} /><TrayBody /></>
         : st.view === 'week' ? <WeekView recs={base} />
         : <ListView recs={recs} groupBy={groupBy} {...(sub && kind ? { info: (r: Rec) => rowInfo(kind, r), unit: '줄' } : {})} />}
       {st.view === 'table' && recs.length ? <p className="cal-leg">{know ? '메모, 스크랩, 자료실, 책을 한 표에 모았습니다. 연결 수, 받은 연결 수, 메모로 옮김, 다시 보기, 추가한 날은 기록과 관계를 바탕으로 계산하므로 직접 수정할 수 없습니다. 자료실의 유형 칸에는 형식이, 책의 읽기 상태 칸에는 상태가 표시됩니다. ' : ''}칸을 누르면 바로 편집할 수 있습니다.{props.some(p => p.type === 'rating') ? ' 별점은 누른 위치에 따라 매겨집니다.' : ''}{kind ? ' 표 오른쪽 위의 + 버튼으로 속성을 추가할 수 있습니다. 속성 이름 옆 화살표로 속성을 편집하거나 합계를 표시하고 칸을 숨길 수 있습니다. 속성 이름을 끌어 순서를 바꿀 수 있습니다.' : ''}{rollups.length ? ' 계산 칸의 숫자를 누르면 해당 숫자에 포함된 기록을 볼 수 있습니다.' : ''}</p> : null}
       {sel && kind && st.view === 'table' ? <BulkBar kind={kind} sel={sel} recs={recs} onSel={setSel} /> : null}
       {sel && knowKind && st.view === 'table' ? <BulkBar kind={knowKind} sel={sel} recs={recs} onSel={setSel} patchOf={(r, key, v) => knowPatch(r, S.kinds.get(r.kind), key, v)} /> : null}
-      {(st.view === 'wall' || st.view === 'list' || st.view === 'photo' || st.view === 'quad') && kind && !emptyEl && id !== 'ask' && id !== 'focus' && !sub ? (kind.id === 'recipe' || kind.id === 'dinner'
+      {(st.view === 'wall' || st.view === 'list' || st.view === 'photo' || st.view === 'quad') && kind && !emptyEl && id !== 'ask' && id !== 'focus' && id !== 'file' && !sub ? (kind.id === 'recipe' || kind.id === 'dinner'
         ? <button className="radd" onClick={() => { const r = addRec(kind.id, withTemplate(kind, kind.id === 'dinner' ? { props: { date: today(), state: '완료' } } : {})); setUI({ open: r.id }, true); }}><Ico k="plus" />{kind.id === 'recipe' ? '새 레시피' : '먹은 저녁 메뉴 추가'}</button>
         : <button className="radd" onClick={() => setUI({ cap: true })}><Ico k="plus" />빠른 입력으로 추가</button>) : null}
     </div>

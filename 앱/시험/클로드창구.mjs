@@ -31,7 +31,7 @@ if (meet) {
   const okDeep = two.단계 === 2 && two.찾은기록.length > 0 && two.찾은기록.every(x => x.단계 <= 2 && typeof x.경로 === 'string' && x.경로.startsWith(meet.제목)) && todo2.찾은기록.every(x => x.종류 === '할 일') && badKind.isError;
   console.log('여러 단계 읽기:', okDeep ? '통과' : '실패', `(두 단계 ${two.전체}건, 예: ${two.찾은기록[0]?.경로 || '없음'} / 세 단계 할 일 ${todo2.전체}건 / 없는 종류 ${badKind.isError ? '거절' : '받음'})`);
   if (!okDeep) process.exitCode = 1;
-  if (tools.tools.filter(t => /^(create|update|add|set)_/.test(t.name)).length !== 8) { console.error('쓰기 도구의 수가 바뀌었습니다(자료 넣기의 create_table과 add_rows, 보기 설정의 set_view까지 여덟)'); process.exitCode = 1; }
+  if (tools.tools.filter(t => /^(create|update|add|set)_/.test(t.name)).length !== 10) { console.error('쓰기 도구의 수가 바뀌었습니다(자료 넣기의 create_table과 add_rows, 보기 설정의 set_view, 선택지의 add_options, 가계부 분류 규칙의 set_spend_rule까지 열)'); process.exitCode = 1; }
 } else console.log('관계 읽기: 샘플 회의록이 없어 건너뜀');
 // 관계 속성(값은 기록 id): 클로드가 제목으로 넣고, 읽을 때는 제목으로 받는지. 시험용 종류를 맞추기 길로 서버에 올린다
 {
@@ -61,6 +61,16 @@ if (meet) {
   const ok = one && one.지식 && one.지식.읽기상태 === '읽을 것' && typeof one.지식.연결수 === 'number' && one.지식.메모로옮김 === '옮기지 않음' && rd.보기 === '읽을 것' && rd.기록.some(r => r.제목 === '지식시험 스크랩' + tag) && wrong.err && /읽을 것/.test(wrong.text);
   console.log('지식 표 읽기:', ok ? '통과' : '실패', `(찾은 ${all.전체}건, 계산 칸 ${JSON.stringify(one?.지식)}, 읽을 것 ${rd.전체}건, 없는 보기 ${wrong.err ? '거절' : '받음'})`);
   if (!ok) process.exitCode = 1;
+}
+// 설정을 바꾸는 도구 둘: 선택지 더하기와 가계부의 분류 규칙(지어낸 이름으로)
+{
+  const text = async (name, args) => { const r = await client.callTool({ name, arguments: args }); return { err: !!r.isError, t: r.content[0].text }; };
+  const o1 = await text('add_options', { kind: '가계부', prop: '분류', options: ['시험분류가'] }), o2 = await text('add_options', { kind: '가계부', prop: '분류', options: ['시험분류가'] }), o3 = await text('add_options', { kind: '가계부', prop: '금액', options: ['x'] });
+  const r1 = await text('set_spend_rule', { word: '가나편의', category: '시험분류나', tags: ['시험태그'] }), r2 = await text('set_spend_rule', { word: '가', category: '식비' }), r3 = await text('set_spend_rule', { word: '가나편의', remove: true });
+  const cats = JSON.parse((await client.callTool({ name: 'list_kinds', arguments: {} })).content[0].text).find(k => k.이름 === '가계부')?.속성.find(p => p.이름 === '분류')?.선택지 || [];
+  const okSet = !o1.err && /더했습니다/.test(o1.t) && /이미 있는/.test(o2.t) && o3.err && !r1.err && /분류 선택지에 시험분류나/.test(r1.t) && r2.err && /지웠습니다/.test(r3.t) && cats.includes('시험분류가') && cats.includes('시험분류나');
+  console.log('설정 도구:', okSet ? '통과' : '실패', `(선택지 ${o1.err ? '거절' : '더함'}, 다시 ${/이미 있는/.test(o2.t) ? '그대로' : '?'}, 선택 속성 아님 ${o3.err ? '거절' : '받음'}, 규칙 ${r1.err ? '거절' : '정함'}, 짧은 말 ${r2.err ? '거절' : '받음'}, 지우기 ${/지웠습니다/.test(r3.t) ? '됨' : '?'})`);
+  if (!okSet) process.exitCode = 1;
 }
 const bad = await client.callTool({ name: 'get_record', arguments: { id: '없는-id' } });
 console.log('없는 기록 요청:', bad.isError ? '오류로 알려 줌: ' + bad.content[0].text : '오류 표시 없음');

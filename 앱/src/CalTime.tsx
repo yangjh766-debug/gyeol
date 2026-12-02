@@ -5,7 +5,7 @@
 // 옮길 수 있는 것은 일정, 핵심과 블록, 시간이 있는 회의록이고(calendar.ts의 timeMovable, timePlan), 구글 캘린더 일정은 옮기지 않는다.
 import { useEffect, useRef, useState } from 'react';
 import { fmt, Kind, today, wday } from './model';
-import { CalItem, CalSrc, isTimed, timeMovable, timeRange } from './calendar';
+import { CalItem, CalSrc, DAY_MARKS, isTimed, restBands, timeMovable, timeRange } from './calendar';
 import { hm, lanes, minOf, slotText, snap, STEP } from './plan';
 import { dayName } from './week';
 import { eventProps, peopleText } from './event';
@@ -73,13 +73,14 @@ export function TimeGrid({ days, items, spans, hue, srcs, narrow, hol, pending, 
     <div className="tq-all"><span className="tq-al">종일</span>{days.map(d => { const its = [...spans.filter(s => s.from <= d && s.to >= d), ...per.get(d)!.filter(x => !isTimed(x))], more = its.length > cap ? its.length - (cap - 1) : 0;
       return <div key={d} className="tq-ac">{(more ? its.slice(0, cap - 1) : its).map(it => chip(it, d))}{more ? <button type="button" className="cv-more" onClick={e => onDay(d, e.currentTarget)}>{more}건 더</button> : null}</div>; })}</div>
     <div className="tq-body" ref={body} style={{ height: total / 60 * HH }}>
-      <div className="tq-hours" aria-hidden="true">{hours.map(h => days.length === 1 && hasToday && Math.abs(h - now) < 14 ? null : <span key={h} style={{ top: top(h) }}>{h === 1440 ? '24시' : `${h / 60}시`}</span>) /* 하루짜리에서 지금 시각 글과 겹치는 정시는 적지 않는다 */}</div>
+      <div className="tq-hours" aria-hidden="true">{hours.map(h => days.length === 1 && hasToday && Math.abs(h - now) < 14 ? null : <span key={h} style={{ top: top(h) }} {...(DAY_MARKS.includes(h) ? { 'data-mark': '' } : {})}>{h === 1440 ? '24시' : `${h / 60}시`}</span>) /* 하루짜리에서 지금 시각 글과 겹치는 정시는 적지 않는다 */}</div>
       {days.map(d => { const list = timed.get(d)!.map(it => drag && drag.key === it.key ? { ...it, time: [drag.from, drag.to] as [number, number] } : it).filter(it => !(drag && drag.key === it.key && drag.day !== d));
         if (drag && drag.day === d && !list.some(x => x.key === drag.key)) { const src = [...timed.values()].flat().find(x => x.key === drag.key); if (src) list.push({ ...src, time: [drag.from, drag.to] }); }
         const lane = lanes(list.map(it => ({ id: it.key, from: it.time![0], to: it.time![1] }))), ghost = newSpan?.day === d ? newSpan : pending?.day === d ? pending : null;
         return <div key={d} className="tq-col" data-day={d} {...(d === T ? { 'data-today': '' } : {})} role="group" aria-label={`${fmt(d)} ${wday(d)}요일 시간표. 빈 시간을 누르면 새 일정을 추가할 수 있습니다`}
           onPointerDown={e => { if (!(e.target as HTMLElement).closest('.tq-b')) begin(e, 'new', d); }} onPointerMove={move} onPointerUp={end} onPointerCancel={() => { ges.current = null; setNewSpan(null); setDrag(null); }}>
-          {hours.slice(0, -1).map(h => <i key={h} className="tq-line" style={{ top: top(h) }} />)}
+          {restBands(range).map(([a, b]) => <i key={'r' + a} className="tq-rest" style={{ top: top(a), height: `${(b - a) / 60 * HH}px` }} />)}
+          {hours.slice(0, -1).map(h => <i key={h} className="tq-line" style={{ top: top(h) }} {...(h === range.from ? { 'data-top': '' } : DAY_MARKS.includes(h) ? { 'data-mark': '' } : {})} />)}
           {list.map(it => { const l = lane.get(it.key) || { col: 0, cols: 1 }, [f, t] = it.time!, len = t - f, mv = !narrow && timeMovable(it);
             return <div key={it.key} className="tq-b" role="button" tabIndex={0} style={{ top: top(f), height: `calc(${len / 60} * var(--hh) - 2px)`, left: `calc(100% * ${l.col / l.cols} + 2px)`, width: `calc(100% / ${l.cols} - 4px)`, '--th': hue.get(it.src) ?? 48 } as any}
               {...(it.src === 'gcal' ? { 'data-cal': '' } : {})} {...(it.done ? { 'data-done': '' } : {})} {...(len <= 30 ? { 'data-short': '' } : {})} {...(len < 20 ? { 'data-tiny': '', title: `${it.title}, ${slotText(f, t)}` } : {})} {...(drag?.key === it.key ? { 'data-drag': '' } : {})} {...(mv ? { 'data-mv': '' } : {})}

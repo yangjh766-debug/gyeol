@@ -75,7 +75,7 @@ export const exploreOn = (route: string, on: { para: () => boolean; people: () =
    메뉴에서 꺼 둔 종류에 빠른 입력이나 아이폰 단축어로 기록이 들어오면 메뉴 아래에 한 줄로 알린다(계산은 start.ts의 hiddenNew).
    누르면 그 기록 목록이 열리고, 본 때를 이 기기에 적어 더 새 기록이 올 때까지 줄을 감춘다. 기록은 검색에서도 찾을 수 있다.
    사람과 장소(OFF_MENU), 클로드 요청, 수신함, 핵심 3가지, 반복 업무는 메뉴 밖에서 다루므로 세지 않는다 */
-const NOT_COUNTED = ['ask', 'stress', 'inbox', 'focus', 'wpack', 'event']; // 일정은 메뉴에 숨겨져 있어도 캘린더 화면에서 만들고 본다
+const NOT_COUNTED = ['ask', 'stress', 'inbox', 'focus', 'wpack', 'event', 'file']; // 일정은 메뉴에 숨겨져 있어도 캘린더 화면에서 만들고 본다
 export function HiddenNewLine() {
   useV(); const [seen, setSeen] = useState(() => recall<number>('hidnew-seen', 0)), p = prefsOf(S.settings);
   const off = new Set(kindList().filter(k => !k.hidden && !k.sub && !NOT_COUNTED.includes(k.id) && !OFF_MENU.includes(k.id) && menuHidden(p, k.id)).map(k => k.id));

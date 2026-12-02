@@ -24,7 +24,8 @@ import { ObsidianImport } from './ImportViews';
 import { backupDoc, photoIds, photoPath, RECS_FILE } from './backup';
 import { readBackupZip } from './restore';
 import { ZipEntry, zipData, ZipWriter } from './zip';
-import { NotesSettings, settingsJump, SmsSettings } from './PullViews';
+import { NotesSettings, RemindSettings, settingsJump, SmsSettings, SpendRules } from './PullViews';
+import { DocsSettings } from './DocViews';
 
 const TABS: [string, string][] = [['look', '화면'], ['rec', '기록'], ['auto', '자동화'], ['money', '가계부'], ['data', '자료']];
 let tab = 'look'; // 다른 화면에 다녀와도 보던 묶음을 기억한다
@@ -179,6 +180,7 @@ function Money() {
       <div className="tgs cats">{cats.map(c => <span key={c} className="tg" style={{ '--th': 82 } as any}>{c}{used(c) ? <i className="cn">{used(c)}</i> : null}<button aria-label={`${c} 삭제`} onClick={() => { if (cats.length <= 1) return; setCats(cats.filter(x => x !== c)); showToast(`분류 ${josa(c, '을')} 삭제했습니다${used(c) ? `. 내역 ${used(c)}건은 그대로 남습니다` : ''}`); }}>×</button></span>)}</div>
       <div className="form"><input ref={input} type="text" placeholder="새 분류, 예: 반려동물" aria-label="새 분류" onKeyDown={e => { if (!isComposing(e) && e.key === 'Enter') add(); }} /><button className="btn p" onClick={add}>추가</button><button className="btn" onClick={() => { setCats(CATS); showToast('분류를 기본값으로 되돌렸습니다'); }}>기본값으로</button></div>
     </section>
+    <SpendRules />
     <SmsSettings /></>;
 }
 
@@ -255,11 +257,11 @@ function Data({ run, busy }: { run: (label: string, f: () => Promise<string>) =>
     return `집안일 ${r.chores.length}건${shop.length ? `, 구매 목록 ${fresh.length}건을 장보기로` : ''} 가져왔습니다.`;
   });
   return <>
-    {SAMPLE ? <><section><h2>샘플 버전</h2><p>샘플 버전은 서버 없이 사용할 수 있습니다. 기록은 이 브라우저에만 저장되고, 동기화와 내보내기는 쓸 수 없습니다.</p></section><ShortcutGuide /><NotesSettings /></> : <>
+    {SAMPLE ? <><section><h2>샘플 버전</h2><p>샘플 버전은 서버 없이 사용할 수 있습니다. 기록은 이 브라우저에만 저장되고, 동기화와 내보내기는 쓸 수 없습니다.</p></section><ShortcutGuide /><NotesSettings /><DocsSettings /></> : <>
       <section><h2>동기화</h2><p>{SYNC_TEXT[sync]}{sync === 'ok' && lastSync() ? ` 마지막 동기화는 ${new Date(lastSync()).toLocaleTimeString('ko-KR')}입니다.` : ''}</p>
         <div className="form"><input ref={tok} type="password" defaultValue={getToken() === 'dev' ? '' : getToken()} placeholder="서버 비밀번호(맥에서만 쓸 때는 비워 둡니다)" aria-label="서버 비밀번호" /><button className="btn" onClick={() => { setToken(tok.current!.value.trim() || 'dev'); showToast('비밀번호를 변경하고 다시 동기화합니다'); }}>비밀번호 저장</button><button className="btn" onClick={() => syncNow()}>지금 동기화</button></div></section>
       <ShortcutGuide />
-      <NotesSettings />
+      <NotesSettings /><RemindSettings /><DocsSettings />
       <section><h2>모든 기록 내보내기</h2><p>모든 기록과 종류, 설정을 하나의 파일로 다운로드합니다. 사진을 포함해 내보내면 사진까지 zip 파일 하나에 담습니다. 가져올 때는 더 최근에 수정한 내용을 유지하고, 사진은 이 기기에 없는 것만 추가합니다.</p>
         <div className="btns"><button className="btn p" onClick={exportAll}>내보내기</button><button className="btn" onClick={exportPhotos} disabled={!!busy}>사진을 포함해 내보내기</button><button className="btn" onClick={() => backup.current?.click()} disabled={!!busy}>파일에서 가져오기</button><input ref={backup} type="file" accept="application/json,.json,application/zip,.zip" hidden onChange={e => { const f = e.target.files?.[0]; if (f) importAll(f); e.target.value = ''; }} /></div>
         <Row name="자동 백업에 사진 포함" desc="켜면 맥에서 사진을 포함한 자동 백업 zip 파일을 만듭니다. 사진이 많으면 파일이 커집니다"><Sw on={p.backup.photos} label="자동 백업에 사진 포함" onChange={v => saveSettings({ backup: { ...p.backup, photos: v } })} /></Row>

@@ -28,10 +28,17 @@ import { cleanUuid, isDay, isJpeg, LibPhoto, photoBlobId, photoBrief, photosToAd
 import { repeatFollow } from '../src/repeat';
 import { SHORT_DUP_MS, SHORT_MAX, shortDraft, shortInput, shortKey, shortReply } from '../src/capture';
 import { withTemplate } from '../src/schema';
+import { setOptions as setKindOptions, withOption as withKindOption } from '../src/schema';
+import { ruleFor as spendRuleFor } from '../src/cardfile';
+import { SPEND_RULE_MAX, SpendRule, spendRulesOf } from '../src/prefs';
 import { originBlock } from '../src/origin';
+import { remindPlan, RemindRec, remindReport } from '../src/remind';
 import { cleanSmsList, RawSms } from '../src/cardsms';
 import { cleanNoteList } from '../src/notesdb';
 import { NOTE_QUIET_MS, notePlan, noteReport, SMS_BACK_MS, smsPlan, smsReport } from '../src/pull';
+import { checkDocRead, cleanRoots, cleanTexts, docId, docRec, docsPrompt, docsStateOf, docStats, FILE_KIND, FLINKS, goneRec, HEAD_CHARS, Listed, READ_BATCH, readFail, ReadItem, readPatch, readQueue, resolveLinks, SCAN_ROUND, SCAN_ROUND_AUTO, scanPlan, scanReport, srcOf, usedTopics } from '../src/docs';
+import { exportOntology } from '../src/docgraph';
+import { BATCH_MAX, EXPORT_FILES, FILES_MAX } from '../src/docfiles';
 import { childIndex, newTableKind, PARENT, parentOf, rowPlace, tableIds, tableMarkdown, tablesOf, TABLES } from '../src/rectable';
 import { checkTable, checkText, cleanSummary, ingestPrompt, newKindOf, propsOf, relShareOf, rowKey, rulePlan as ingestRule, TablePlan, targetKind, textRule, titleIndex, typeOf } from '../src/ingest';
 
@@ -91,6 +98,8 @@ const TOOLS = [
   { name: 'create_table', description: '자료를 표로 만들 때 쓴다. 새 종류(메뉴에 보이는 표) 하나를 만들거나, parent를 주면 그 기록 안에 표(기록 안의 표)를 만들거나, record_title을 주면 자료실(record_kind로 바꿀 수 있다)에 새 기록을 하나 만들고 그 안에 표를 만든다. 한 파일이 한 묶음의 자료면 새 기록 안의 표가 알맞다. 칸마다 이름과 유형(글자, 숫자, 별점, 선택, 날짜, 체크, 태그)을 주고 선택이면 선택지도 준다. 제목은 칸으로 주지 않는다(줄마다 title이 따로 있다). 날짜 칸 가운데 첫째는 캘린더에 쓰인다. 같은 이름의 종류가 있으면 번호를 붙인다. 만든 뒤 add_rows로 줄을 넣는다. 먼저 list_kinds로 같은 내용을 담는 종류가 있는지 보고, 있으면 만들지 말고 add_rows로 그 종류에 넣는다.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: '표 이름(24자 안쪽)' }, columns: { type: 'array', description: '칸 목록(60개까지)', items: { type: 'object', properties: { name: { type: 'string' }, type: { type: 'string', description: '글자, 숫자, 별점, 선택, 날짜, 체크, 태그 가운데 하나' }, options: { type: 'array', items: { type: 'string' }, description: '선택일 때의 선택지' } }, required: ['name', 'type'] } }, parent: { type: 'string', description: '이미 있는 기록 안에 표를 만들 때만. 그 기록의 id' }, record_title: { type: 'string', description: '새 기록을 하나 만들고 그 안에 표를 둘 때만. 새 기록의 제목(보통 자료 이름)' }, record_kind: { type: 'string', description: 'record_title과 함께. 새 기록을 만들 종류의 이름이나 id. 주지 않으면 자료실' } }, required: ['name', 'columns'] } },
   { name: 'add_rows', description: '종류나 표에 줄(기록)을 한 번에 여러 개 넣는다(한 번에 500줄까지). 줄마다 title과 props(속성 이름과 값)를 준다. 기록 안의 표에 넣을 때는 parent에 그 표가 든 기록의 id를 준다. 이미 있는 줄(제목과 앞의 세 속성이 같은 줄)은 건너뛴다. 속성 이름이 틀린 줄은 넣지 않고 까닭을 알려 준다. 자료에 없는 값은 지어내지 않고 비워 둔다.', inputSchema: { type: 'object', properties: { kind: { type: 'string', description: '종류나 표의 이름이나 id' }, parent: { type: 'string', description: '기록 안의 표에 넣을 때만. 그 표가 든 기록의 id' }, rows: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, props: { type: 'object', description: '속성 이름과 값' }, body: { type: 'string' } }, required: ['title'] } } }, required: ['kind', 'rows'] } },
   // 보기 설정(tview.ts): 표나 종류를 어떤 보기로 볼지 정한다. 기록은 고치지 않고 종류 정의의 보기 설정(tv)만 바꾼다
+  { name: 'add_options', description: '종류의 선택 속성에 선택지를 더한다(예: 가계부의 분류에 편의점). 있는 선택지는 그대로 두고 없는 것만 더한다. 선택지를 지우거나 이름을 바꾸지 않고 기록도 고치지 않는다.', inputSchema: { type: 'object', properties: { kind: { type: 'string', description: '종류의 이름이나 id' }, prop: { type: 'string', description: '선택 속성의 이름' }, options: { type: 'array', items: { type: 'string' }, description: '더할 선택지(열 개까지)' } }, required: ['kind', 'prop', 'options'] } },
+  { name: 'set_spend_rule', description: '가계부의 분류 규칙을 만들거나 고치거나 지운다: 가맹점 이름에 word가 들어 있으면 category 분류와 tags 태그로 넣는다. 카드 문자와 카드 내역 파일로 앞으로 들어오는 지출에 적용되고 이미 있는 지출은 고치지 않는다. category가 분류 선택지에 없으면 함께 더한다. remove를 true로 주면 그 말의 규칙을 지운다.', inputSchema: { type: 'object', properties: { word: { type: 'string', description: '가맹점 이름에 들어 있는 말(2자에서 20자)' }, category: { type: 'string', description: '넣을 분류' }, tags: { type: 'array', items: { type: 'string' }, description: '붙일 태그(다섯 개까지, 없어도 된다)' }, remove: { type: 'boolean', description: 'true면 이 말의 규칙을 지운다' } }, required: ['word'] } },
   { name: 'set_view', description: '표나 종류를 어떤 보기로 볼지 정한다(표, 칸반, 캘린더, 리스트, 갤러리). 기록은 고치지 않고 종류 정의의 보기 설정만 바꾼다. 기록 안의 표는 parent에 그 표가 든 기록의 id를, table에 표 이름이나 표 종류 id를 준다(그 기록에 표가 하나뿐이면 table은 비워도 된다). 기록 안의 표의 보기는 같은 칸 구성을 쓰는 모든 기록과 모든 기기에 같게 보이고, 메뉴에 있는 종류의 보기는 각 기기가 다음에 그 화면을 열 때 한 번 따른다. 칸반은 by에 나눌 선택 칸의 이름을, 캘린더는 date에 날짜 칸의 이름을 줄 수 있다. sort와 filters를 주면 그 보기의 정렬과 필터도 함께 정한다(filters를 빈 목록으로 주면 필터를 지운다). 쓸 수 있는 보기와 지금 보기는 list_kinds의 보기에, 칸 이름은 속성에 있다. 맞지 않는 값이 있으면 아무것도 바꾸지 않고 까닭을 돌려준다.', inputSchema: { type: 'object', properties: { table: { type: 'string', description: '종류나 표의 이름이나 id' }, parent: { type: 'string', description: '기록 안의 표일 때 그 표가 든 기록의 id' }, view: { type: 'string', description: '표, 칸반, 캘린더, 리스트, 갤러리 가운데 하나(메뉴에 있는 종류는 그 종류의 보기 이름)' }, by: { type: 'string', description: '칸반을 나눌 선택 칸의 이름' }, date: { type: 'string', description: '캘린더에 쓸 날짜 칸의 이름' }, sort: { type: 'object', description: '{"속성": "속성 이름", "dir": -1}. dir은 큰 것과 최근 것이 먼저면 -1, 작은 것과 오래된 것이 먼저면 1' }, filters: { type: 'array', description: '[{"속성": "속성 이름", "조건": "op", "값": "값"}]. 조건은 글자와 태그 has, 숫자 gte와 lte, 선택 is와 not(완료한 것은 값 "@done"), 날짜 in(값은 @week 이번 주, @month 이번 달, @year 올해, @past 지남, 2026-11 그 달), 체크 on과 off, 어느 유형이든 none(비어 있음)과 any(값 있음)', items: { type: 'object' } } } } },
   { name: 'set_cover', description: '그림 주소(https)의 그림을 받아 기록의 표지로 붙인다. 표지가 있는 종류(영화, 책, 음악)는 표지를 바꾸고, 그 밖의 종류는 사진으로 덧붙인다. 그림 주소는 find_cover가 준 것을 쓴다.', inputSchema: { type: 'object', properties: { id: { type: 'string', description: '기록 id' }, image_url: { type: 'string', description: 'https로 시작하는 그림 주소' } }, required: ['id', 'image_url'] } },
 ];
@@ -276,6 +285,32 @@ async function callTool(env: Env, name: string, a: any): Promise<ToolOut> {
     for (const r of recs) if (!r.deleted && !kinds.get(r.kind)?.sub) for (const e of tablesOf(r, cix, kinds)) if (!e.linked) { let a = m.get(e.id); if (!a) m.set(e.id, a = []); a.push({ id: r.id, 제목: r.title, 줄수: cix.get(r.id)?.get(e.id)?.length || 0 }); }
     return m; };
   // 보기 설정: 대상을 찾고 값을 검사한 뒤 종류 정의의 보기 설정만 바꾼다(기록은 건드리지 않는다)
+  // 선택지 더하기와 가계부의 분류 규칙(2026-12-01, 사용자 요청: 앱 안의 클로드가 설정도 바꿀 수 있게). 더하기만 하고 지우거나 이름을 바꾸지 않으며 기록은 고치지 않는다
+  if (name === 'add_options') {
+    const k = findKind(kinds, String(a.kind || '')); if (!k || k.hidden) throw new Error(`"${a.kind}" 종류가 없습니다. list_kinds로 이름을 확인해 주세요.`);
+    const p = k.props.find(x => x.name === a.prop || x.key === a.prop); if (!p || p.type !== 'select' || p.from) throw new Error(`"${a.prop}"은 ${k.name}에서 선택지를 더할 수 있는 선택 속성이 아닙니다. 선택 속성: ${k.props.filter(x => x.type === 'select' && !x.from).map(x => x.name).join(', ') || '없음'}`);
+    const want = [...new Set((Array.isArray(a.options) ? a.options : []).map((o: unknown) => String(o ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, 10) as string[]; if (!want.length) throw new Error('options에 더할 선택지를 주세요.');
+    const have = p.options || [], fresh = want.filter(o => !have.includes(o)); if (!fresh.length) return `${k.name}의 ${p.name}에 이미 있는 선택지입니다: ${want.join(', ')}`;
+    let list = have; for (const o of fresh) list = withKindOption({ ...p, options: list }, o);
+    if (list.length > 60) throw new Error('선택지는 60개까지 둘 수 있습니다.');
+    const e = setKindOptions(k, p.key, list); if ('error' in e) throw new Error(e.error);
+    const now = Date.now(); await upsert(env, [{ type: 'kind', id: k.id, doc: { ...e, updatedAt: now }, updatedAt: now }]);
+    return `${k.name}의 ${p.name}에 선택지를 더했습니다: ${fresh.join(', ')}. 기록은 바꾸지 않았습니다. 앱에는 다음에 맞출 때(길어도 20초 안) 나타납니다.`;
+  }
+  if (name === 'set_spend_rule') {
+    const clean = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim(), w = clean(a.word); if (w.length < 2 || w.length > 20) throw new Error('word는 가맹점 이름에 들어 있는 말로 2자에서 20자까지 주세요.');
+    const cur = prefsOf(settings).spendRules, same = (r: SpendRule) => r.w.toLowerCase() === w.toLowerCase(), now = Date.now();
+    const put = (list: SpendRule[]) => upsert(env, [{ type: 'settings', id: 'settings', doc: { ...(settings || {}), spendRules: list, updatedAt: now }, updatedAt: now }]);
+    if (a.remove === true) { if (!cur.some(same)) return `"${w}" 규칙이 없습니다. 지금 있는 규칙: ${cur.map(r => `${r.w}(${r.cat})`).join(', ') || '없음'}`; await put(cur.filter(r => !same(r))); return `"${w}" 규칙을 지웠습니다. 이미 있는 지출은 바꾸지 않았습니다.`; }
+    const cat = clean(a.category); if (!cat || cat.length > 30) throw new Error('category에 분류를 주세요(30자까지).');
+    const tags = [...new Set((Array.isArray(a.tags) ? a.tags : []).map(clean).filter(Boolean))].slice(0, 5) as string[];
+    if (!cur.some(same) && cur.length >= SPEND_RULE_MAX) throw new Error(`분류 규칙은 ${SPEND_RULE_MAX}개까지 둘 수 있습니다. 쓰지 않는 규칙을 먼저 지워 주세요.`);
+    const mk = kinds.get('money'), cp = mk?.props.find(x => x.key === 'cat'); let added = false;
+    if (mk && cp && !(cp.options || []).includes(cat)) { const e = setKindOptions(mk, 'cat', withKindOption(cp, cat)); if ('error' in e) throw new Error(e.error); await upsert(env, [{ type: 'kind', id: mk.id, doc: { ...e, updatedAt: now }, updatedAt: now }]); added = true; }
+    await put(spendRulesOf([...cur.filter(r => !same(r)), { w, cat, ...(tags.length ? { tags } : {}) }]));
+    const hit = recs.filter(r => r.kind === 'money' && r.props.flow !== '수입' && spendRuleFor(r.title, [{ w, cat }]) && r.props.cat !== cat).length;
+    return `가계부의 분류 규칙을 정했습니다: 가맹점 이름에 "${w}"가 들어 있으면 ${cat} 분류${tags.length ? `, 태그 ${tags.join(', ')}` : ''}. ${added ? `분류 선택지에 ${cat}을 더했습니다. ` : ''}카드 문자와 카드 내역 파일로 앞으로 들어오는 지출에 적용됩니다. 이미 있는 지출 가운데 이름에 "${w}"가 들어 있고 분류가 다른 것은 ${hit}건이며 바꾸지 않았습니다${hit ? '(사용자가 원하면 update_record로 고친다)' : ''}.`;
+  }
   if (name === 'set_view') {
     const cix = childIndex(recs, kinds), t = findViewTarget(a, recs, kinds, cix); if ('error' in t) throw new Error(t.error);
     const views = targetViews(t, recs.some(r => r.kind === t.kind.id && r.photos?.length)), c = checkSetView(a, t, views); if ('error' in c) throw new Error(c.error);
@@ -389,7 +424,7 @@ async function callTool(env: Env, name: string, a: any): Promise<ToolOut> {
   if (name === 'set_cover') { const r = recs.find(x => x.id === a.id); if (!r) throw new Error('그 id의 기록이 없습니다.'); return setCover(env, r, kinds.get(r.kind), String(a.image_url || '')); }
   if (name === 'day_footprint') {
     const d = a.date || kstToday(), day = (t: number) => new Date(t + 9 * 3600 * 1000).toISOString().slice(0, 10);
-    const mine = recs.filter(r => !['todo', 'chore', 'stress', 'food', 'shop', 'recipe', 'focus', 'inbox', 'event'].includes(r.kind) && (r.props.date === d || (!r.sample && day(r.createdAt) === d)));
+    const mine = recs.filter(r => !['todo', 'chore', 'stress', 'food', 'shop', 'recipe', 'focus', 'inbox', 'event', 'file'].includes(r.kind) && (r.props.date === d || (!r.sample && day(r.createdAt) === d)));
     const money = mine.filter(r => r.kind === 'money'), spent = money.filter(r => r.props.flow !== '수입').reduce((s, r) => s + (Number(r.props.amount) || 0), 0);
     const tk = kinds.get('todo')!, lastT = tk.props.find(p => p.key === 'status')!.options!.slice(-1)[0];
     return JSON.stringify({ 날짜: d, 남긴기록: mine.filter(r => r.kind !== 'money').map(r => brief(r, kinds, titleOf)), 쓴돈: { 합계: spent, 내역: money.map(r => ({ 내용: r.title, 금액: r.props.amount, 구분: r.props.flow, 분류: r.props.cat })) },
@@ -545,7 +580,26 @@ async function askBridge(env: Env, path: string, body: unknown): Promise<BridgeO
 }
 const pullGet = async (env: Env, id: string): Promise<any | null> => { const row = await env.DB.prepare("SELECT doc FROM docs WHERE type = 'pull' AND id = ?1").bind(id).first(); try { return row ? JSON.parse(row.doc as string) : null; } catch { return null; } };
 const pullPut = (env: Env, doc: { id: string; updatedAt: number }) => upsert(env, [{ type: 'pull', id: doc.id, doc, updatedAt: doc.updatedAt }]);
-const pulling = new Set<string>(); // 자동과 수동이 겹쳐 같은 것을 두 번 넣지 않게 한 번에 하나만 돌린다
+const pulling = new Set<string>();
+// 일정을 미리 알림으로 보내기(2026-12-01 밤, src/remind.ts): 설정을 켰을 때만. 오늘과 앞날의 일정 가운데 아직 보내지 않았거나 보낸 뒤 달라진 것을 다리에 넘기고, 받은 id를 기록의 숨은 값 rem에 적는다
+// 보낸 뒤 지운 일정은 미리 알림에서도 지운다. 클로드를 부르지 않는다. 제목, 날짜, 시간, 장소만 넘긴다
+async function remindSync(env: Env): Promise<Response> {
+  const { recs, settings, gone } = await loadAll(env), set = prefsOf(settings).connect.reminders;
+  if (!set.on) return json({ error: '설정에서 일정을 미리 알림으로 보내기를 켜 주세요.', off: true }, 403);
+  if (pulling.has('remind')) return json({ error: '지금 보내는 중입니다. 잠시 뒤에 다시 눌러 주세요.', busy: true }, 409);
+  pulling.add('remind');
+  try {
+    const plan = remindPlan([...recs, ...gone] as RemindRec[], set, kstToday()); let put = 0, del = 0, failed = 0;
+    const save = (rec: RemindRec, rem: Record<string, unknown>) => { const now = Date.now(), doc = { ...rec, props: { ...rec.props, rem }, updatedAt: now }; return upsert(env, [{ type: 'rec', id: rec.id, doc, updatedAt: now }]); };
+    for (const x of plan.put) { const r = await askBridge(env, '/remind/put', x.r);
+      if (!r.ok) { if (r.body.down || r.body.old || r.body.denied) return json({ ...r.body, put, del }, r.status); failed++; continue; }
+      await save(x.rec, { id: String(r.out.id), key: x.key, at: Date.now() }); put++; }
+    for (const x of plan.del) { const r = await askBridge(env, '/remind/del', { id: x.id });
+      if (!r.ok) { if (r.body.down || r.body.old || r.body.denied) return json({ ...r.body, put, del }, r.status); failed++; continue; }
+      await save(x.rec, { ...(x.rec.props.rem || {}), gone: true, at: Date.now() }); del++; }
+    return json({ ok: true, text: remindReport({ put, del, failed }), put, del, failed, skipped: plan.skip });
+  } finally { pulling.delete('remind'); }
+} // 자동과 수동이 겹쳐 같은 것을 두 번 넣지 않게 한 번에 하나만 돌린다
 async function pullSms(env: Env, auto: boolean): Promise<Response> {
   const { recs, kinds, settings, gone } = await loadAll(env), p = prefsOf(settings), s = p.connect.sms, now = Date.now(), T = kstToday();
   if (!s.on) return json({ error: '설정의 가계부에서 카드 문자 가져오기를 켜 주세요.', off: true }, 403);
@@ -563,7 +617,7 @@ async function pullSms(env: Env, auto: boolean): Promise<Response> {
       if (!r.out.more || !fresh.length) break; from = list[list.length - 1].at;
     }
     const money = recs.filter(r => r.kind === 'money'), k = kinds.get('money'), cats = k?.props.find(x => x.key === 'cat')?.options || [];
-    const plan = smsPlan(msgs, money, gone.filter(r => r.kind === 'money'), cats, s.senders, { sinceMs, seen });
+    const plan = smsPlan(msgs, money, gone.filter(r => r.kind === 'money'), cats, s.senders, { sinceMs, seen, rules: p.spendRules });
     const add = plan.add.map((a, i): Rec => ({ id: crypto.randomUUID(), kind: 'money', title: a.title, body: a.body, props: { ...blankProps(k), ...a.props }, photos: [], createdAt: now + i, updatedAt: now, owner: 'me', space: 'home' }));
     // 취소: 원래 지출을 지운 표시로 바꾸고 취소 문자의 열쇠를 적어 둔다
     const del = plan.del.flatMap(d => { const r = money.find(x => x.id === d.id); return r ? [{ ...r, deleted: true, props: { ...r.props, smsX: d.key }, updatedAt: now } as Rec] : []; });
@@ -609,6 +663,114 @@ async function pullFolders(env: Env): Promise<Response> {
   const r = await askBridge(env, '/notes/folders', {}); if (!r.ok) return json(r.body, r.status);
   const folders = (Array.isArray(r.out.folders) ? r.out.folders : []).flatMap((x: any) => typeof x?.name === 'string' && x.name.length <= 40 ? [{ name: x.name, count: Math.round(Number(x.count) || 0) }] : []).slice(0, 200), want = n.folder.toLowerCase(), mine = folders.filter((f: { name: string }) => f.name.toLowerCase() === want);
   return json({ folders, folder: n.folder, has: mine.length > 0, count: mine.reduce((s: number, f: { count: number }) => s + f.count, 0) });
+}
+
+/* ---------- 폴더의 문서를 온톨로지에 넣기(2026-12-01, 사용자 요청. docs.ts) ----------
+   이 맥의 폴더는 다리가 읽기만 한다(도구/클로드다리.mjs의 /files/…). 서버는 설정에서 켰을 때만, 설정에 적힌 폴더만 다리에 넘기고, 받은 목록과 글자로 「파일」 기록을 만든다. 서버가 폴더를 직접 읽는 길은 없다.
+   규칙 단계(/api/docs/scan): 클로드를 부르지 않는다. 새 파일과 바뀐 파일만 글자를 읽어 기록을 만들고 고친다. 한 번에 다 읽지 못하면 more를 돌려주고 화면이나 다리가 이어서 부른다.
+   클로드 단계(/api/docs/read): 화면의 버튼으로만 온다(자동화의 일 목록에 없다). 한 번 부를 때 문서 여덟 개의 앞부분과 이미 쓰는 주제 목록만 다리의 /json으로 보내 도구 없이 JSON을 받고, checkDocRead가 검사한 것만 그 문서 기록에 적는다.
+   다른 기록은 고치지 않고 사람 기록을 만들지 않는다. 끝까지 훑었을 때와 버튼을 누를 때 온톨로지 파일을 다시 쓴다(/api/docs/export. 다리가 결 폴더의 온톨로지 폴더에만 쓴다).
+   상태는 docs의 pull 문서(id는 docs)에 적어 동기화로 기기에 전한다. 문서의 이름과 내용은 적지 않는다 */
+const DOCS_OFF = '설정의 자료에서 폴더의 문서 넣기를 켜 주세요.', DOCS_NONE = '설정의 자료에서 읽을 폴더를 추가해 주세요.';
+const docsPut = async (env: Env, patch: Record<string, unknown>) => { const old = await pullGet(env, 'docs'), now = Date.now(); await pullPut(env, { ...(old || {}), ...patch, id: 'docs', updatedAt: now } as any); };
+// 하루 한 번의 자동: 오늘 끝까지 훑지 않았을 때. 방금 실패했으면 한 시간 뒤에 다시 본다
+const docsDue = async (env: Env): Promise<boolean> => { const s = docsStateOf(await pullGet(env, 'docs')); return !(s && s.done && s.day === kstToday()) && !(s && !s.ok && Date.now() - s.at < 3600000); };
+const docsGate = (d: { on: boolean; folders: string[] }): Response | null => !d.on ? json({ error: DOCS_OFF, off: true }, 403) : !d.folders.length ? json({ error: DOCS_NONE, none: true }, 400) : pulling.has('docs') ? json({ error: '이미 문서를 읽는 중입니다. 잠시 뒤 다시 눌러 주세요.', busy: true }, 409) : null;
+// 온톨로지를 파일로: 관계 색인에서 점과 선을 만들어 다리에 넘긴다
+async function docsWrite(env: Env, recs: Rec[], kinds: Map<string, Kind>, settings: Partial<Settings> | null): Promise<{ ok: boolean; text: string }> {
+  const live = recs.filter(r => r.kind !== 'stress' && !r.deleted), p = prefsOf(settings), o = exportOntology(live, kinds, relationIndex(live, kinds, linkIndex(live), { today: kstToday(), weekStart: p.weekStart }, p.alias), Date.now());
+  const r = await askBridge(env, '/files/export', { files: [{ name: EXPORT_FILES[0], text: o.json }, { name: EXPORT_FILES[1], text: o.md }] });
+  const out = r.ok ? { ok: true, text: `문서 ${o.docs.toLocaleString('ko-KR')}건, 점 ${o.nodes.toLocaleString('ko-KR')}개, 선 ${o.links.toLocaleString('ko-KR')}개를 온톨로지 폴더의 파일로 내보냈습니다` } : { ok: false, text: r.body.error };
+  await docsPut(env, { exp: { at: Date.now(), ...out } });
+  return out;
+}
+async function docsScan(env: Env, a: any): Promise<Response> {
+  const auto = a?.auto === true, force = Number(a?.force) > 0 ? Number(a.force) : 0;
+  const { recs, kinds, settings, gone } = await loadAll(env), p = prefsOf(settings), d = p.connect.docs, now = Date.now(), k = kinds.get(FILE_KIND);
+  const no = docsGate(d); if (no) return no;
+  if (!k || k.hidden) return json({ error: '파일 종류가 삭제되어 있어 문서를 넣을 수 없습니다.' }, 400);
+  pulling.add('docs');
+  try {
+    const fail = async (body: { error: string }, status: number) => { await docsPut(env, { at: now, ok: false, text: body.error, done: false }); return json(body, status); };
+    const l = await askBridge(env, '/files/list', { roots: d.folders }); if (!l.ok) return fail(l.body, l.status);
+    const roots = cleanRoots(l.out.roots), good = roots.filter(r => r.ok), bad = roots.filter(r => !r.ok);
+    if (!good.length) return fail({ error: bad[0]?.error || '폴더를 읽지 못했습니다.', ...(bad.some(r => r.denied) ? { denied: true } : {}) }, bad.some(r => r.denied) ? 403 : 502);
+    const listed: Listed[] = good.flatMap(r => r.files.map(f => ({ root: r.root, rel: f.rel, size: f.size, mt: f.mt }))), files = recs.filter(r => r.kind === FILE_KIND), byId = new Map(files.map(r => [r.id, r]));
+    const plan = scanPlan(listed, files, gone, { max: auto ? SCAN_ROUND_AUTO : SCAN_ROUND, ...(force ? { force } : {}), roots: good.filter(r => !r.over).map(r => r.root) });
+    // 아는 이름(사람 기록과 장소 기록, 이름 칸에 쓴 이름, 회사와 프로젝트)은 읽을 문서가 있을 때만 만든다
+    const live = recs.filter(x => x.kind !== 'stress' && x.kind !== 'ask'), known = plan.read.length ? knownNames(nameIndex(live, kinds, p.alias), live, kinds) : null, blank = blankProps(k), put = new Map<string, Rec>();
+    let i = 0, left = 0;
+    for (let at = 0; at < plan.read.length;) {
+      const part = plan.read.slice(at, at + BATCH_MAX), r = await askBridge(env, '/files/text', { roots: d.folders, items: part.map(f => ({ root: f.root, rel: f.rel })) });
+      if (!r.ok) return fail(r.body, r.status);
+      const texts = cleanTexts(r.out.items), got = new Map(texts.filter(t => !t.later).map(t => [t.root + '\n' + t.rel, t])), did = part.length - texts.filter(t => t.later).length;
+      if (!got.size || did <= 0) { left = plan.read.length - at; break; }
+      for (const f of part.slice(0, did)) { const t = got.get(f.root + '\n' + f.rel); if (!t || t.missing) continue; const id = docId(f.root, f.rel); put.set(id, docRec(byId.get(id) || null, f, t.ok ? t : { text: '', why: 'fail' }, { now, i: i++, known, blank })); }
+      at += did;
+    }
+    for (const f of plan.meta) { const id = docId(f.root, f.rel); put.set(id, docRec(byId.get(id) || null, f, null, { now, i: i++, blank })); }
+    for (const r of plan.missing) put.set(r.id, goneRec(r, now));
+    // 문서끼리 잇기: 지금 있는 파일 기록 전부에서 다시 찾는다(나중에 들어온 문서를 가리키던 연결도 이때 이어진다)
+    const all = new Map(byId); for (const [id, r] of put) all.set(id, r);
+    for (const [id, ids] of resolveLinks([...all.values()])) { const r = all.get(id)!, x: Rec = { ...r, props: { ...r.props, [FLINKS]: ids }, updatedAt: now }; put.set(id, x); all.set(id, x); }
+    await upsert(env, [...put.values()].map(r => ({ type: 'rec', id: r.id, doc: r, updatedAt: now })));
+    const more = plan.more || left > 0, text = scanReport({ fresh: plan.fresh, changed: plan.changed, missing: plan.missing.length, total: plan.total, more }) + (bad.length ? `. 읽지 못한 폴더 ${bad.length}개: ${bad[0].error}` : '') + (good.some(r => r.over) ? `. 문서가 ${FILES_MAX.toLocaleString('ko-KR')}건을 넘는 폴더는 앞의 ${FILES_MAX.toLocaleString('ko-KR')}건만 넣었습니다` : '');
+    await docsPut(env, { at: now, ok: true, text, done: !more, ...(more ? {} : { day: kstToday() }) });
+    const exp = more ? null : await docsWrite(env, [...recs.filter(r => r.kind !== FILE_KIND), ...all.values()], kinds, settings);
+    return json({ ok: true, more, fresh: plan.fresh, changed: plan.changed, same: plan.same, missing: plan.missing.length, total: plan.total, skipped: plan.skipped, text, stats: docStats([...all.values()]), ...(exp ? { exp } : {}), auto });
+  } finally { pulling.delete('docs'); }
+}
+async function docsRead(env: Env, a: any): Promise<Response> {
+  const { recs, kinds, settings } = await loadAll(env), p = prefsOf(settings), d = p.connect.docs, now = Date.now();
+  const no = docsGate(d); if (no) return no;
+  // 자동화, 규칙, 클로드 요청이 부르는 길이 아니다. 화면의 버튼만 부른다(구독 사용량)
+  if (a?.auto || a?.rule || a?.job || a?.via) return json({ error: '클로드로 읽기는 화면에서 버튼을 누를 때만 합니다.' }, 400);
+  pulling.add('docs');
+  try {
+    const files = recs.filter(r => r.kind === FILE_KIND), skip = new Set<string>((Array.isArray(a?.skip) ? a.skip : []).filter((x: unknown) => typeof x === 'string').slice(0, 5000));
+    const q = readQueue(files, READ_BATCH, skip); if (!q.length) return json({ ok: true, read: 0, failed: 0, left: 0, ids: [], calls: 0, stats: docStats(files) });
+    const r = await askBridge(env, '/files/text', { roots: d.folders, cap: HEAD_CHARS, items: q.map(x => ({ root: srcOf(x)!.root, rel: srcOf(x)!.rel })) }); if (!r.ok) return json(r.body, r.status);
+    const got = new Map(cleanTexts(r.out.items, HEAD_CHARS).map(t => [t.root + '\n' + t.rel, t])), items: ReadItem[] = [], put = new Map<string, Rec>();
+    for (const x of q) { const s = srcOf(x)!, t = got.get(s.root + '\n' + s.rel);
+      if (t && t.ok && !t.why && t.text.trim().length >= 10) items.push({ no: items.length + 1, id: x.id, name: s.rel.slice(s.rel.lastIndexOf('/') + 1).normalize('NFC'), dir: String(x.props.dir || ''), text: t.text });
+      else put.set(x.id, t?.missing ? goneRec(x, now) : readFail(x, now)); }
+    let read = 0;
+    if (items.length) {
+      const topics = usedTopics(recs), kn = new Set([...kinds.values()].map(x => x.name)); let out: any;
+      try {
+        const res = await fetch(bridgeUrl(env) + '/json', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (env.TOKEN || 'dev') }, body: JSON.stringify({ prompt: docsPrompt(items, topics) }), signal: AbortSignal.timeout(170000) });
+        if (res.status === 404) return json({ error: '클로드 다리가 예전 버전입니다. 결 앱을 껐다가 다시 켜면 사용할 수 있습니다.' }, 502);
+        out = await res.json(); if (!res.ok || !out.ok) return json({ error: String(out.text || '클로드의 답을 받지 못했습니다') }, 502);
+      } catch (e: any) { return e?.name === 'TimeoutError' ? json({ error: '클로드가 제때 답하지 않았습니다. 잠시 후 다시 시도해 주세요.' }, 504) : json({ error: '클로드 다리가 꺼져 있어 클로드가 문서를 읽지 못했습니다. 맥에서 결 앱을 켜면 사용할 수 있습니다.', down: true }, 503); }
+      const ok = checkDocRead(out.json, items, topics, kn), byId = new Map(q.map(x => [x.id, x]));
+      for (const it of items) { const x = byId.get(it.id)!, g = ok.get(it.id); put.set(x.id, g ? readPatch(x, g, now) : readFail(x, now)); if (g) read++; }
+    }
+    await upsert(env, [...put.values()].map(x => ({ type: 'rec', id: x.id, doc: x, updatedAt: now })));
+    const after = files.map(x => put.get(x.id) || x), prev = a?.first ? null : docsStateOf(await pullGet(env, 'docs'))?.read, calls = items.length ? 1 : 0;
+    await docsPut(env, { read: { at: now, n: (prev?.n || 0) + read, calls: (prev?.calls || 0) + calls } });
+    return json({ ok: true, read, failed: q.length - read, left: readQueue(after, 1e6, new Set([...skip, ...q.map(x => x.id)])).length, ids: q.map(x => x.id), calls, stats: docStats(after) });
+  } finally { pulling.delete('docs'); }
+}
+// 설정 화면의 폴더 확인: 폴더마다 읽을 수 있는지와 문서 수만(문서의 이름은 돌려주지 않는다)
+async function docsCheck(env: Env): Promise<Response> {
+  const { settings } = await loadAll(env), d = prefsOf(settings).connect.docs; if (!d.on) return json({ error: DOCS_OFF, off: true }, 403);
+  if (!d.folders.length) return json({ folders: [] });
+  const r = await askBridge(env, '/files/list', { roots: d.folders, count: true }); if (!r.ok) return json(r.body, r.status);
+  return json({ folders: cleanRoots(r.out.roots).map(x => ({ text: x.text, ok: x.ok, n: x.n, over: x.over, error: x.error })) });
+}
+// 파인더에서 보기: 파일 기록에 적힌 경로만, 그리고 지금 설정에 있는 폴더 아래일 때만 다리가 연다
+async function docsReveal(req: Request, env: Env): Promise<Response> {
+  const a: any = await req.json().catch(() => ({})), { recs, settings } = await loadAll(env), d = prefsOf(settings).connect.docs, r = recs.find(x => x.id === a?.id && x.kind === FILE_KIND), s = srcOf(r);
+  if (!d.on) return json({ error: DOCS_OFF, off: true }, 403);
+  if (!r || !s) return json({ error: '문서 기록을 찾지 못했습니다' }, 404);
+  const o = await askBridge(env, '/files/reveal', { roots: d.folders, root: s.root, rel: s.rel });
+  return o.ok ? json({ ok: true }) : json(o.body, o.status);
+}
+async function docsExport(env: Env): Promise<Response> {
+  const { recs, kinds, settings } = await loadAll(env), d = prefsOf(settings).connect.docs; if (!d.on) return json({ error: DOCS_OFF, off: true }, 403);
+  if (!recs.some(r => r.kind === FILE_KIND)) return json({ error: '내보낼 문서 기록이 없습니다. 먼저 폴더를 스캔해 주세요.' }, 400);
+  const o = await docsWrite(env, recs, kinds, settings);
+  return o.ok ? json(o) : json({ error: o.text }, 502);
 }
 
 // 규칙이 돈 흔적: 규칙이 남긴 클로드 요청(지운 것 포함)에서 규칙과 대상과 날짜를 뽑는다. 같은 기록에 같은 규칙이 두 번 돌지 않게 하고 하루 한도를 세는 데 쓴다
@@ -1033,7 +1195,7 @@ async function mcp(req: Request, env: Env): Promise<Response> {
   const one = async (m: any) => {
     if (m.id === undefined || m.id === null) return null; // 알림에는 답하지 않는다
     try {
-      if (m.method === 'initialize') return { jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'jachwi', title: '결', version: '0.1.0' }, instructions: '결 앱은 사용자의 개인 기록 공간이다(일기, 영화와 책과 음악, 가계부, 할 일, 집안일, 회의록, 메모). 표지를 붙일 때는 find_cover로 후보를 받아 set_cover로 붙인다. 기록을 만들거나 고치기 전에 list_kinds로 속성 이름을 확인한다. 사용자가 시키지 않은 기록은 지우거나 덮어쓰지 않는다. 일기 초안을 쓸 때는 day_footprint로 재료를 모은다. 메모에는 단계 속성이 있다(임시, 문헌, 영구, 구조. 비어 있으면 임시). 메모끼리는 본문의 [[제목]]으로 연결한다. 요리: 재료는 add_foods로 한 번에 등록하고, 사진은 get_photo로 보고, 레시피 링크는 read_link로 읽는다. 사진에서 읽지 못한 날짜나 링크에 없는 레시피는 지어내지 않는다. 손글씨 사진에서 옮겨 적은 글은 add_handwriting으로 넣고, 읽지 못한 단어는 [?]로 적는다. 회의록을 get_record로 열면 그 회의에서 나온 할 일이 아래에 함께 나온다. 기록 사이의 관계(프로젝트, 본문 연결, 회의에서 나옴, 출처 따위)는 get_relations로, 사람이나 장소 이름으로 이어진 기록은 find_by_name으로 읽는다. 사용자가 자료(표나 목록)를 표로 만들어 달라고 하면 list_kinds로 같은 내용을 담는 종류가 있는지 먼저 보고, 있으면 add_rows로 그 종류에 넣고, 없으면 create_table로 표를 만든 뒤 add_rows로 줄을 넣는다(어느 기록 안에 두라고 하면 parent에 그 기록의 id). 칸 이름은 짧은 한국어로, 유형은 값에 맞게(가짓수가 적으면 선택, 쉼표로 나뉜 짧은 값이면 태그) 정한다. 줄 값은 자료에 있는 그대로 넣고 지어내지 않는다. 표나 종류를 칸반, 캘린더, 리스트 같은 다른 보기로 보여 달라거나 정렬과 필터를 바꿔 달라고 하면 set_view로 그 표의 보기 설정만 바꾸고 기록은 고치지 않는다. 기록 안의 표는 get_record로 그 기록의 표 이름을 보고 parent에 그 기록의 id를 준다. 쓸 수 있는 보기와 지금 보기는 list_kinds의 보기에 있다.' } };
+      if (m.method === 'initialize') return { jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'jachwi', title: '결', version: '0.1.0' }, instructions: '결 앱은 사용자의 개인 기록 공간이다(일기, 영화와 책과 음악, 가계부, 할 일, 집안일, 회의록, 메모). 표지를 붙일 때는 find_cover로 후보를 받아 set_cover로 붙인다. 기록을 만들거나 고치기 전에 list_kinds로 속성 이름을 확인한다. 사용자가 시키지 않은 기록은 지우거나 덮어쓰지 않는다. 일기 초안을 쓸 때는 day_footprint로 재료를 모은다. 메모에는 단계 속성이 있다(임시, 문헌, 영구, 구조. 비어 있으면 임시). 메모끼리는 본문의 [[제목]]으로 연결한다. 요리: 재료는 add_foods로 한 번에 등록하고, 사진은 get_photo로 보고, 레시피 링크는 read_link로 읽는다. 사진에서 읽지 못한 날짜나 링크에 없는 레시피는 지어내지 않는다. 손글씨 사진에서 옮겨 적은 글은 add_handwriting으로 넣고, 읽지 못한 단어는 [?]로 적는다. 회의록을 get_record로 열면 그 회의에서 나온 할 일이 아래에 함께 나온다. 기록 사이의 관계(프로젝트, 본문 연결, 회의에서 나옴, 출처 따위)는 get_relations로, 사람이나 장소 이름으로 이어진 기록은 find_by_name으로 읽는다. 사용자가 자료(표나 목록)를 표로 만들어 달라고 하면 list_kinds로 같은 내용을 담는 종류가 있는지 먼저 보고, 있으면 add_rows로 그 종류에 넣고, 없으면 create_table로 표를 만든 뒤 add_rows로 줄을 넣는다(어느 기록 안에 두라고 하면 parent에 그 기록의 id). 칸 이름은 짧은 한국어로, 유형은 값에 맞게(가짓수가 적으면 선택, 쉼표로 나뉜 짧은 값이면 태그) 정한다. 줄 값은 자료에 있는 그대로 넣고 지어내지 않는다. 표나 종류를 칸반, 캘린더, 리스트 같은 다른 보기로 보여 달라거나 정렬과 필터를 바꿔 달라고 하면 set_view로 그 표의 보기 설정만 바꾸고 기록은 고치지 않는다. 가계부: 카드 문자로 들어오는 지출은 같은 가맹점의 가장 최근 지출에 적힌 분류, 태그, 제목을 저절로 따른다. 사용자가 어느 가맹점의 지출을 앞으로 일관되게 반영해 달라고 하면, 그 가맹점의 가장 최근 지출을 update_record로 원하는 분류와 태그로 고치고 다음부터 같은 가맹점은 그대로 들어온다고 알린다. 가맹점 이름에 어떤 말이 들어 있으면 늘 같은 분류로 넣어 달라는 요청(예: CU는 앞으로 편의점으로)은 set_spend_rule로 규칙을 만든다(분류가 선택지에 없으면 함께 더해진다). 분류 같은 선택 속성에 선택지만 더해 달라는 요청은 add_options로 한다. 선택지를 지우거나 이름을 바꾸는 일, 속성을 더하거나 지우는 일은 도구가 없으니 설정이나 표 머리의 칸 메뉴에서 직접 하도록 안내한다. 기록 안의 표는 get_record로 그 기록의 표 이름을 보고 parent에 그 기록의 id를 준다. 쓸 수 있는 보기와 지금 보기는 list_kinds의 보기에 있다.' } };
       if (m.method === 'ping') return { jsonrpc: '2.0', id: m.id, result: {} };
       if (m.method === 'tools/list') return { jsonrpc: '2.0', id: m.id, result: { tools: TOOLS } };
       if (m.method === 'tools/call') { try { const out = await callTool(env, m.params?.name, m.params?.arguments || {}); return { jsonrpc: '2.0', id: m.id, result: typeof out === 'string' ? { content: [{ type: 'text', text: out }] } : out }; } catch (e: any) { return { jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: String(e?.message || e) }], isError: true } }; } }
@@ -1062,8 +1224,8 @@ export default {
       const names = autoJobs(settings, { hour, dow, quizToday: recs.some(r => r.kind === 'quiz' && r.props.date === T), diaryToday: recs.some(r => r.kind === 'diary' && r.props.date === T),
         diaryAsked: recs.some(r => r.kind === 'ask' && r.props.date === T && r.title.startsWith('일기 초안')), reviewedLately: recs.some(r => r.kind === 'ask' && r.title.startsWith('돌아보기') && String(r.props.date) >= weekAgo), dinnerToday: recs.some(r => r.kind === 'dinner' && r.props.date === T), cookReady: dinnerReady(recs),
         focusToday: coreOf(fc, T).length > 0, focusReady: focusOn(kinds, hidden) && focusCandidates(focusTasks(recs, kinds, hidden), kinds, T, [], fc).length > 0,
-        agendaToday: !!(await agendaGet(env, T)), agendaReady: focusOn(kinds, hidden), packDue: kinds.has('wpack') && packsDue(recs.filter(r => r.kind === 'wpack'), [...recs, ...gone].filter(r => r.kind === 'wtask'), T, prefsOf(settings).weekStart).length > 0 });
-      const JOB: Record<string, [string, unknown]> = { sms: ['/api/pull/sms', { auto: true }], notes: ['/api/pull/notes', { auto: true }], quiz: ['/api/quiz', {}], agenda: ['/api/agenda', {}], focus: ['/api/focus', {}], dinner: ['/api/dinner', {}], diary: ['/api/ask', { auto: 'diary' }], review: ['/api/ask', { auto: 'review' }], pack: ['/api/work/pack', {}] };
+        agendaToday: !!(await agendaGet(env, T)), agendaReady: focusOn(kinds, hidden), docsDue: await docsDue(env), packDue: kinds.has('wpack') && packsDue(recs.filter(r => r.kind === 'wpack'), [...recs, ...gone].filter(r => r.kind === 'wtask'), T, prefsOf(settings).weekStart).length > 0 });
+      const JOB: Record<string, [string, unknown]> = { sms: ['/api/pull/sms', { auto: true }], notes: ['/api/pull/notes', { auto: true }], remind: ['/api/remind/sync', {}], docs: ['/api/docs/scan', { auto: true }], quiz: ['/api/quiz', {}], agenda: ['/api/agenda', {}], focus: ['/api/focus', {}], dinner: ['/api/dinner', {}], diary: ['/api/ask', { auto: 'diary' }], review: ['/api/ask', { auto: 'review' }], pack: ['/api/work/pack', {}] };
       // 말로 만든 규칙: 지금 조건이 맞는 것을 고른다(판단은 rules.ts의 rulesDue). 회의 정리는 기본 제공 규칙이라 같은 틀에서 돈다
       const rules = rulesOf(settings), marks = new Map<string, Mark>();
       if (rules.some(r => r.on && r.when.type === 'set')) for (const row of (await env.DB.prepare("SELECT doc FROM docs WHERE type = 'mark'").all()).results as { doc: string }[]) { const k: Mark = JSON.parse(row.doc); marks.set(markId(k.rec, k.key), k); }
@@ -1073,7 +1235,7 @@ export default {
       const ruled = (rules.some(r => r.on) ? rulesDue(rules, recs, ruleRuns(recs, gone), { now: Date.now(), today: T, hour, dow, cap: ruleCap(settings), marks, related }) : []).filter(d => !d.rule.scope || !d.rec || (rix && scopeTargets(rix, d.rec, d.rule.scope).length));
       const ruleJobs = ruled.map(d => d.rule.builtin === 'meeting' ? { name: '규칙: 회의 정리', path: '/api/meeting', body: { id: d.rec!.id, rule: 'meeting' } } : { name: '규칙: ' + d.rule.name.slice(0, 40), path: '/api/ask', body: { auto: 'rule', rule: d.rule.id, ...(d.rec ? { target: d.rec.id } : {}) } });
       // jobs는 다리가 그대로 실행할 주소와 내용이다. due는 예전 다리(이름만 받던 때)를 위해 남겨 둔다
-      return json({ jobs: [...names.map(n => ({ name: n, path: JOB[n][0], body: JOB[n][1] })), ...ruleJobs], due: names.filter(n => n !== 'dinner' && n !== 'focus' && n !== 'agenda' && n !== 'pack' && n !== 'sms' && n !== 'notes'), backup: settings?.auto?.backup !== false, keep: prefsOf(settings).backupKeep, photos: prefsOf(settings).backup.photos, icloud: prefsOf(settings).backup.icloud, today: T });
+      return json({ jobs: [...names.map(n => ({ name: n, path: JOB[n][0], body: JOB[n][1] })), ...ruleJobs], due: names.filter(n => n !== 'dinner' && n !== 'focus' && n !== 'agenda' && n !== 'pack' && n !== 'sms' && n !== 'notes' && n !== 'docs'), backup: settings?.auto?.backup !== false, keep: prefsOf(settings).backupKeep, photos: prefsOf(settings).backup.photos, icloud: prefsOf(settings).backup.icloud, today: T });
     }
     if (path === '/api/quiz/today') return quizToday(env, false);
     if (path === '/api/quiz' && req.method === 'POST') { const a: any = await req.json().catch(() => ({})); return quizToday(env, true, !!a.again); }
@@ -1103,10 +1265,17 @@ export default {
     const ph = path.match(/^\/api\/photos\/thumb\/([0-9A-Fa-f-]{36})$/); if (ph) return photoThumb(env, ph[1]);
     if (path === '/api/photos/add' && req.method === 'POST') return photoAdd(req, env);
     // 끌어오기: 카드 승인 문자와 메모 앱. 설정에서 켰을 때만 다리로 넘긴다
+    if (path === '/api/remind/sync' && req.method === 'POST') return remindSync(env);
     if (path === '/api/pull/sms' && req.method === 'POST') { const a: any = await req.json().catch(() => ({})); return pullSms(env, a?.auto === true); }
     if (path === '/api/pull/notes' && req.method === 'POST') { const a: any = await req.json().catch(() => ({})); return pullNotes(env, a?.auto === true); }
     if (path === '/api/pull/senders') return pullSenders(env);
     if (path === '/api/pull/folders') return pullFolders(env);
+    // 폴더의 문서(docs.ts): 설정에서 켰을 때만 다리로 넘긴다. 훑기는 규칙으로만, 읽히기는 화면의 버튼으로만
+    if (path === '/api/docs/scan' && req.method === 'POST') return docsScan(env, await req.json().catch(() => ({})));
+    if (path === '/api/docs/read' && req.method === 'POST') return docsRead(env, await req.json().catch(() => ({})));
+    if (path === '/api/docs/check') return docsCheck(env);
+    if (path === '/api/docs/reveal' && req.method === 'POST') return docsReveal(req, env);
+    if (path === '/api/docs/export' && req.method === 'POST') return docsExport(env);
     if (path === '/api/ask' && req.method === 'POST') return ask(req, env);
     if (path === '/api/parse' && req.method === 'POST') return parseWords(req, env);
     if (path === '/api/ask/pending') return json(await pendingAsks(env));

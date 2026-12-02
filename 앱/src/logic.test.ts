@@ -656,7 +656,7 @@ describe('처음 열 때 고르기', () => {
   it('묶음에 든 종류는 모두 기본 종류이고 겹치지 않는다', () => {
     expect(new Set(ALL).size).toBe(ALL.length); for (const k of ALL) expect(kinds.has(k)).toBe(true);
     // 묶음에 들지 않는 기본 종류: 핵심 3가지(할 일을 따라 켜지고 꺼진다), 수신함(늘 켜져 있다), 클로드 요청(늘 따로 다룬다)
-    expect(builtinKinds().map(k => k.id).filter(k => !ALL.includes(k))).toEqual(['focus', 'inbox', 'person', 'place', 'ask']); // 사람과 장소는 사람과 장소 화면에서 만든다
+    expect(builtinKinds().map(k => k.id).filter(k => !ALL.includes(k))).toEqual(['focus', 'inbox', 'person', 'place', 'file', 'ask']); // 사람과 장소는 사람과 장소 화면에서 만든다. 파일은 설정에 넣은 폴더의 문서를 서버가 넣는다(docs.ts)
     expect(shownIn('focus', ['todo'])).toBe(false); expect(shownIn('focus', [])).toBe(true); expect(shownIn('focus', ['focus'])).toBe(false); expect(shownIn('inbox', ['todo', 'note'])).toBe(true);
   });
   it('고른 묶음만 남기고 나머지 종류를 숨긴다', () => {
@@ -722,7 +722,7 @@ describe('오늘 화면의 카드', () => {
     const l = layoutCards(cards, ['quiz', 'month'], { inbox: true, month: false });
     expect(l.map(c => c.id)).toEqual(['quiz', 'inbox', 'diary', 'month', 'todo']);
     expect(l.find(c => c.id === 'inbox')!.open).toBe(false); expect(l.find(c => c.id === 'month')!.open).toBe(true);
-    expect(cardOrder(['quiz', '없는 카드', 'quiz']).slice(0, 4)).toEqual(['quiz', 'inbox', 'focus', 'wtoday']); // 모르는 이름과 겹친 이름은 버린다
+    expect(cardOrder(['quiz', '없는 카드', 'quiz']).slice(0, 4)).toEqual(['quiz', 'inbox', 'spend', 'focus']); // 모르는 이름과 겹친 이름은 버린다
   });
   it('카드를 옮기면 화면에서 이웃한 카드와 자리를 바꾼다', () => {
     const shown = layoutCards(cards, [], {}).filter(c => c.now).map(c => c.id); // inbox, diary, quiz
@@ -3433,7 +3433,7 @@ describe('설정: 구글 캘린더로 보내기와 찾아보기 묶음', () => {
 
 /* ---------- 일정 종류, 시간표, 메뉴 자리(2026-12-01 이어서) ---------- */
 import { allDayKey, eventDraft, eventProps, eventSpans, fromGcal, importedOf, parseWhen, peopleText, upcoming } from './event';
-import { isTimed, timeMovable, timePlan, timeRange } from './calendar';
+import { isTimed, restBands, timeMovable, timePlan, timeRange } from './calendar';
 import { menuHidden as menuHid, menuPatch as menuPat, MENU_FOLLOW } from './prefs';
 describe('일정 종류: 빠른 입력의 날짜와 시간, 새 일정의 값, 가져오기', () => {
   const T = '2026-12-01'; // 화요일
@@ -3491,9 +3491,9 @@ describe('일정 종류: 빠른 입력의 날짜와 시간, 새 일정의 값, �
 describe('캘린더의 주와 일 시간표', () => {
   const T = '2026-12-01', it0 = (o: Partial<any>) => ({ key: 'k' + Math.random(), src: 'event', title: 'x', from: T, to: T, ...o });
   it('보이는 시간 범위는 7시부터 22시이고 그 밖의 블록과 지금 시각이 있으면 정시 단위로 넓힌다', () => {
-    expect(timeRange([])).toEqual({ from: 420, to: 1320 });
+    expect(timeRange([])).toEqual({ from: 360, to: 1320 }); expect(restBands({ from: 360, to: 1320 })).toEqual([[360, 540], [720, 780], [1080, 1320]]); expect(restBands({ from: 600, to: 720 })).toEqual([]);
     expect(timeRange([it0({ time: [390, 450] }), it0({ time: [1290, 1385] })])).toEqual({ from: 360, to: 1440 });
-    expect(timeRange([it0({ allDay: true })], 1345)).toEqual({ from: 420, to: 1380 });
+    expect(timeRange([it0({ allDay: true })], 1345)).toEqual({ from: 360, to: 1380 });
     expect(isTimed(it0({ time: [600, 660] }))).toBe(true); expect(isTimed(it0({}))).toBe(false); expect(isTimed(it0({ time: [600, 660], allDay: true }))).toBe(false);
   });
   it('옮기거나 길이를 바꿀 때의 값: 일정은 날짜와 시간, 핵심 3가지는 시간대와 예상 시간(지난 날과 세 개 제한), 회의록은 본문의 시간 줄. 구글 캘린더 일정은 옮기지 않는다', () => {
@@ -3751,7 +3751,7 @@ describe('끌어오기: 카드 승인 문자', () => {
   });
   it('이미 있는 지출: 날짜, 금액, 가맹점이 같으면 건너뛴다(문자의 이름은 뒤가 잘려 오므로 앞부분이 같아도)', () => {
     const file = [money({ title: '동네빵집 강변점', props: { amount: 12300, date: '2026-12-01' } }), money({ title: '모퉁이커피 본점', props: { amount: 4500, date: '2026-11-30' } })];
-    const p = smsPlan([m1, m2], file, [], CATS, senders, { sinceMs: since }); expect(p.add.map(a => a.title)).toEqual(['모퉁이커피(본점)']); expect(p.counts).toMatchObject({ added: 1, same: 1 });
+    const p = smsPlan([m1, m2], file, [], CATS, senders, { sinceMs: since }); expect(p.add.map(a => a.title)).toEqual(['모퉁이커피 본점']); expect(p.counts).toMatchObject({ added: 1, same: 1 }); // 제목은 같은 가맹점에 전에 쓰던 것을 따른다(가맹점 기억)
     expect(sameShop('동네빵집', '동네빵집 강변점')).toBe(true); expect(sameShop('동', '동네빵집')).toBe(false); expect(sameShop('동네빵집', '옆동네빵집')).toBe(false);
     // 같은 결제가 두 번이면 있는 수만큼만 건너뛴다
     const twice = smsPlan([m1, sms('k1b', '+8215550100', '2026-12-01T14:30:00', A)], [file[0]], [], CATS, senders, { sinceMs: since }); expect(twice.add.length).toBe(1);
@@ -3893,5 +3893,128 @@ describe('끌어오기: 메모 앱의 지정 폴더', () => {
   });
   it('설정: 기본은 꺼짐이고 폴더 이름의 기본값은 결', () => {
     expect(notesOf(undefined)).toEqual({ on: false, folder: '결' }); expect(notesOf({ on: true, folder: ' 밖에서 ' })).toEqual({ on: true, folder: '밖에서' }); expect(notesOf({ on: 1, folder: '가\n나' })).toEqual({ on: false, folder: '결' }); expect(prefsOf({ connect: { calendar: true } }).connect.notes).toEqual({ on: false, folder: '결' });
+  });
+});
+
+import { CATQ as CATQ_KEY, toReview as needReview, uncat as isUncat } from './model';
+import { cardRec as cardRecOf } from './cardfile';
+describe('가계부의 미분류 표시(분류를 맞히지 못한 자동 지출)', () => {
+  const r = (props: Record<string, any>) => ({ id: 'x', kind: 'money', title: '가게', body: '', props, photos: [], createdAt: 1, updatedAt: 1 }) as any;
+  it('분류를 맞히지 못해 기타로 둔 지출만 미분류이고, 분류를 고치면 미분류가 아니다', () => {
+    expect(isUncat(r({ cat: '기타', [CATQ_KEY]: true, flow: '지출' }))).toBe(true);
+    expect(isUncat(r({ cat: '식비', [CATQ_KEY]: true, flow: '지출' }))).toBe(false);
+    expect(isUncat(r({ cat: '기타', flow: '지출' }))).toBe(false); // 직접 기타로 적은 지출
+    expect(isUncat(r({ cat: '기타', [CATQ_KEY]: false, flow: '지출' }))).toBe(false); // 확인을 누른 뒤
+    // 확인 전: 짐작한 분류 그대로면 확인 전이고(미분류는 그 가운데 기타), 분류를 바꾸거나 확인하면 풀린다
+    expect(needReview(r({ cat: '카페', [CATQ_KEY]: '카페', flow: '지출' }))).toBe(true); expect(isUncat(r({ cat: '카페', [CATQ_KEY]: '카페', flow: '지출' }))).toBe(false);
+    expect(needReview(r({ cat: '식비', [CATQ_KEY]: '카페', flow: '지출' }))).toBe(false); expect(needReview(r({ cat: '카페', [CATQ_KEY]: false, flow: '지출' }))).toBe(false); expect(needReview(r({ cat: '카페', flow: '지출' }))).toBe(false);
+  });
+  it('카드 내역 파일의 줄도 짐작이 기타일 때만 표시를 단다', () => {
+    const row = { title: '알 수 없는 가게', amount: 1000, date: '2026-12-01' } as any;
+    expect(cardRecOf({ row, cat: '기타', from: 'guess' }, '기타', '카드', 'i1').props.catq).toBe('기타');
+    expect(cardRecOf({ row, cat: '기타', from: 'guess' }, '식비', '카드', 'i1').props.catq).toBeUndefined(); // 미리 보기에서 분류를 고름
+    expect(cardRecOf({ row, cat: '기타', from: 'same' }, '기타', '카드', 'i1').props.catq).toBeUndefined(); // 전에 쓴 분류를 따름
+  });
+});
+
+import { shopMemo as shopMemoOf, shopCats as shopCatsOf } from './cardfile';
+describe('가맹점 기억: 같은 가맹점의 지출은 전에 고친 분류, 태그, 제목을 따른다', () => {
+  const r = (id: string, title: string, props: Record<string, any>, at = 1) => ({ id, kind: 'money', title, body: '', props: { flow: '지출', ...props }, photos: [], createdAt: at, updatedAt: at }) as any;
+  it('가장 최근에 고친 지출의 분류, 태그, 제목을 기억하고, 제목을 고쳐도 문자에 적힌 가맹점으로 찾는다', () => {
+    const m = shopMemoOf([r('a', '가나 커피', { cat: '카페', tags: ['카페', '커피'], smsOf: { n: '1', t: '가나커피점' } }, 5), r('b', '가나커피점', { cat: '기타', tags: [] }, 2)]);
+    expect(m.get('가나커피점')).toMatchObject({ cat: '카페', tags: ['카페', '커피'], title: '가나 커피' });
+    expect(m.get('가나커피')?.title).toBe('가나 커피');
+  });
+  it('분류를 맞히지 못한 채로 둔 지출과 수입, 지운 지출은 기억으로 치지 않는다', () => {
+    const m = shopMemoOf([r('a', '다라마트', { cat: '기타', catq: true }), r('b', '월급', { flow: '수입', cat: '급여' }), { ...r('c', '바사식당', { cat: '식비' }), deleted: true }]);
+    expect(m.size).toBe(0);
+    expect(shopCatsOf([r('a', '다라마트', { cat: '기타', catq: true })]).size).toBe(0);
+  });
+});
+
+import { ruleFor as ruleForShop, catFor as catForShop } from './cardfile';
+import { spendRulesOf as spendRulesOfRaw } from './prefs';
+import { smsPlan as smsPlanWithRules } from './pull';
+describe('가계부의 분류 규칙: 가맹점 이름에 이 말이 들어 있으면 이 분류로', () => {
+  const rules = [{ w: '가나', cat: '식비' }, { w: '가나편의', cat: '편의점', tags: ['간식'] }];
+  it('가맹점 이름에 든 말로 찾고, 여럿이면 긴 말이 먼저이며, 빈칸과 대소문자는 가리지 않는다', () => {
+    expect(ruleForShop('가나편의 강변점', rules)?.cat).toBe('편의점');
+    expect(ruleForShop('가나 식당', rules)?.cat).toBe('식비');
+    expect(ruleForShop('다라마트', rules)).toBeUndefined();
+    expect(ruleForShop('AB mart', [{ w: 'ab MART', cat: '마트' }])?.cat).toBe('마트');
+  });
+  it('규칙이 같은 가맹점에 쓰던 분류와 짐작보다 먼저다', () => {
+    expect(catForShop('가나편의 강변점', new Map([['가나편의강변점', '카페']]), ['식비', '편의점'], rules)).toEqual({ cat: '편의점', from: 'rule' });
+    expect(catForShop('가나편의 강변점', new Map([['가나편의강변점', '카페']]), ['식비', '편의점'])).toEqual({ cat: '카페', from: 'same' });
+  });
+  it('설정 값은 두 글자 이상의 말과 분류가 있는 것만 받고 같은 말은 뒤의 것이 남는다', () => {
+    expect(spendRulesOfRaw([{ w: '가', cat: '식비' }, { w: '가나', cat: '' }, { w: '가나', cat: '식비' }, { w: '가나', cat: '카페', tags: ['a', '', 'b'] }, 'x'])).toEqual([{ w: '가나', cat: '카페', tags: ['a', 'b'] }]);
+    expect(spendRulesOfRaw(undefined)).toEqual([]);
+  });
+  it('카드 문자로 들어오는 지출이 규칙의 분류와 태그를 따르고 미분류로 치지 않는다', () => {
+    const text = '[Web발신]\n가나카드(1234)승인 홍*동 3,300원(일시불)12/01 13:53 가나편의 강변점 누적10,000원';
+    const p = smsPlanWithRules([{ key: 'k1', num: '+8215550100', at: Date.parse('2026-12-01T13:53:00+09:00'), text }], [], [], ['식비', '기타'], [{ num: '+8215550100', name: '가나카드', budget: true }], { sinceMs: 0, rules });
+    expect(p.add.length).toBe(1); expect(p.add[0].props.cat).toBe('편의점'); expect(p.add[0].props.tags).toEqual(['간식']); expect(p.add[0].props.catq).toBeUndefined();
+    expect(p.counts.failed).toBe(0);
+  });
+});
+
+import { byDue as todoByDue, todoInfo } from './AllTodo';
+describe('모든 할 일: 개인의 할 일과 업무를 함께 보기', () => {
+  const r = (kind: string, props: Record<string, any>, at = 1) => ({ id: kind + at, kind, title: '일', body: '', props, photos: [], createdAt: at, updatedAt: at }) as any;
+  it('업무는 상태와 프로젝트와 기다리는 상대를, 개인은 담당과 태그를 둘째 줄에 적는다', () => {
+    expect(todoInfo(r('wtask', { date: '2026-12-03', status: '회신 대기', proj: '가나 프로젝트', waitWho: '다라 회계', who: '나' }), '2026-12-01')).toEqual({ text: '12월 3일까지, 회신 대기, 가나 프로젝트, 다라 회계의 회신 대기', late: false });
+    expect(todoInfo(r('wtask', { status: '대기', who: '팀' }), '2026-12-01')).toEqual({ text: '담당 팀', late: false });
+    expect(todoInfo(r('todo', { date: '2026-11-30', who: '민수', tags: ['집', '장보기'] }), '2026-12-01')).toEqual({ text: '11월 30일까지, 담당 민수, 집, 장보기', late: true });
+    expect(todoInfo(r('todo', { date: '2026-12-01' }), '2026-12-01').text).toBe('오늘까지');
+  });
+  it('기한이 가까운 순이고 기한이 없는 것은 뒤다', () => {
+    const l = [r('todo', {}, 1), r('wtask', { date: '2026-12-05' }, 2), r('todo', { date: '2026-12-02' }, 3)].sort(todoByDue);
+    expect(l.map(x => x.id)).toEqual(['todo3', 'wtask2', 'todo1']);
+  });
+});
+
+import { cleanRemind, remindArgs, remindFrom, remindKey, remindOf, remindPlan, remindReport, REMIND_SCRIPT } from './remind';
+describe('일정을 미리 알림으로 보내기(remind.ts)', () => {
+  const set = { on: true, list: '', lead: 30 }, ev = (id: string, props: Record<string, any>, more: Record<string, any> = {}) => ({ id, kind: 'event', title: '저녁 약속', props, ...more });
+  it('설정 값: 기본은 꺼짐, 알림 시각은 정해진 값만, 목록 이름은 따옴표와 줄바꿈을 뺀다', () => {
+    expect(remindOf(undefined)).toEqual({ on: false, list: '', lead: 30 });
+    expect(remindOf({ on: true, list: ' 결 "일정"\\n ', lead: 10 })).toEqual({ on: true, list: '결 일정n', lead: 10 });
+    expect(remindOf({ on: 'yes', lead: 7 })).toEqual({ on: false, list: '', lead: 30 });
+  });
+  it('넘길 값은 제목, 날짜, 시간, 장소뿐이고 모양이 틀리면 거절한다', () => {
+    expect(remindFrom(ev('a', { date: '2026-12-05', slot: '18:30~20:00', place: '성수', people: ['지호'] }), set)).toEqual({ title: '저녁 약속', day: '2026-12-05', from: '18:30', place: '성수', lead: 30, list: '', id: '' });
+    expect(remindFrom(ev('a', { date: '2026-12-05' }), set)).toMatchObject({ from: '' });
+    expect('error' in cleanRemind({ title: '', day: '2026-12-05' })).toBe(true);
+    expect('error' in cleanRemind({ title: '가', day: '12/05' })).toBe(true);
+    expect('error' in cleanRemind({ title: '가', day: '2026-12-05', from: '25:00' })).toBe(true);
+    expect('error' in cleanRemind({ title: '가'.repeat(101), day: '2026-12-05' })).toBe(true);
+  });
+  it('오늘과 앞날의 일정 가운데 보내지 않았거나 달라진 것만 보내고, 보낸 뒤 지운 일정은 지운다', () => {
+    const a = remindFrom(ev('a', { date: '2026-12-05', slot: '18:30~20:00' }), set) as any, key = remindKey(a);
+    const recs = [ev('past', { date: '2026-11-30' }), ev('new', { date: '2026-12-05', slot: '18:30~20:00' }), ev('same', { date: '2026-12-05', slot: '18:30~20:00', rem: { id: 'x1', key } }), ev('moved', { date: '2026-12-06', slot: '18:30~20:00', rem: { id: 'x2', key } }),
+      ev('gone', { date: '2026-12-07', rem: { id: 'x3', key } }, { deleted: true }), ev('gone2', { date: '2026-12-07', rem: { id: 'x4', key, gone: true } }, { deleted: true }), { id: 't', kind: 'todo', title: '할 일', props: { date: '2026-12-05' } }];
+    const p = remindPlan(recs as any, set, '2026-12-01');
+    expect(p.put.map(x => x.rec.id)).toEqual(['new', 'moved']); expect(p.put[1].r.id).toBe('x2'); expect(p.del.map(x => x.id)).toEqual(['x3']);
+    expect(remindReport({ put: 2, del: 1 })).toBe('미리 알림 2건을 보냈습니다, 삭제한 일정의 미리 알림 1건을 삭제했습니다'); expect(remindReport({})).toBe('새로 보낼 일정이 없습니다');
+  });
+  it('스크립트에는 값을 끼워 넣지 않고 인자로만 넘긴다', () => {
+    const args = remindArgs({ title: '"; do shell script "x', day: '2026-12-05', from: '18:30', place: '', lead: 30, list: '', id: '' });
+    expect(args).toEqual(['put', '', '"; do shell script "x', '2026', '12', '5', String(18 * 3600 + 30 * 60), '30', '', '']);
+    expect(REMIND_SCRIPT).not.toContain('do shell script'); expect(remindArgs({ title: '가', day: '2026-12-05', from: '', place: '', lead: 0, list: '', id: '' })[6]).toBe('-1');
+  });
+});
+
+import { clampW as clampColW, colStateOf as colStateOfRaw, emptyCols as emptyColState, setColW as setColWidth } from './columns';
+describe('표의 칸 너비 조정', () => {
+  it('너비는 56에서 720 사이로 맞추고, 원래대로 돌리면 값이 지워진다', () => {
+    expect(clampColW(10)).toBe(56); expect(clampColW(9999)).toBe(720); expect(clampColW(180.6)).toBe(181);
+    const a = setColWidth({ hide: ['x'] }, 'date', 200); expect(a).toEqual({ hide: ['x'], w: { date: 200 } });
+    const b = setColWidth(a, 'title', 320); expect(b.w).toEqual({ date: 200, title: 320 });
+    expect(setColWidth(setColWidth(b, 'date', null), 'title', null)).toEqual({ hide: ['x'] });
+  });
+  it('저장된 값은 숫자만 받고, 너비만 정해도 빈 설정이 아니다', () => {
+    expect(colStateOfRaw({ w: { date: 200, bad: 'x', tiny: 1 } })).toEqual({ w: { date: 200, tiny: 56 } });
+    expect(emptyColState({ w: { date: 200 } })).toBe(false); expect(emptyColState({})).toBe(true);
   });
 });

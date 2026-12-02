@@ -187,8 +187,14 @@ export const sendKind = (r: Rec | undefined): boolean => !!r && !r.deleted && !N
 // 시간이 있는 것(일정, 핵심과 블록, 시간이 있는 회의록, 구글 캘린더 일정)은 시간표의 블록, 나머지(기한만 있는 일, 일기, 종일 일정)와 기간 막대는 위쪽 종일 줄
 export const isTimed = (it: CalItem): boolean => !!it.time && !it.allDay && it.time[1] > it.time[0];
 // 보이는 시간 범위: 기본 7시부터 22시, 그 밖에 블록이 있거나 지금 시각이 있으면 정시 단위로 넓힌다
+// 하루의 마디(2026-12-01 밤, 사용자 요청): 업무 시작 9시, 점심 12시, 오후 업무 시작 13시, 업무 종료 18시. 시간표가 이 줄을 진하게 긋고 업무 시간이 아닌 구간을 옅게 칠한다
+export const DAY_MARKS = [9 * 60, 12 * 60, 13 * 60, 18 * 60];
+// 업무 시간이 아닌 구간(보이는 범위 안에서): 아침, 점심, 저녁
+export function restBands(range: { from: number; to: number }): [number, number][] {
+  return ([[0, 9 * 60], [12 * 60, 13 * 60], [18 * 60, 1440]] as [number, number][]).map(([a, b]) => [Math.max(a, range.from), Math.min(b, range.to)] as [number, number]).filter(([a, b]) => b > a);
+}
 export function timeRange(items: CalItem[], now?: number | null): { from: number; to: number } {
-  let from = 7 * 60, to = 22 * 60;
+  let from = 6 * 60, to = 22 * 60;
   for (const it of items) if (isTimed(it)) { from = Math.min(from, Math.floor(it.time![0] / 60) * 60); to = Math.max(to, Math.ceil(it.time![1] / 60) * 60); }
   if (now != null) { if (now < from) from = Math.floor(now / 60) * 60; if (now >= to) to = Math.min(1440, (Math.floor(now / 60) + 1) * 60); }
   return { from: Math.max(0, from), to: Math.min(1440, to) };

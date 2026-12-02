@@ -1,5 +1,5 @@
 // 거르기, 정렬, 묶기. 화면과 떨어진 순수한 계산이라 시험하기 쉽다.
-import { Filter, fmt, Kind, NOB, Op, Prop, Rec, TITLE } from './model';
+import { CATQ, Filter, fmt, Kind, NOB, Op, Prop, Rec, TITLE } from './model';
 import { addDays } from './chores';
 import { monthRange, periodOf, shiftPeriod } from './prefs';
 import { CHK_KEY, chkPct } from './progress';
@@ -103,6 +103,7 @@ export function filterLabel(f: Filter, props: Prop[], kindName?: (id: string) =>
   if (f.key === REL_KEY) return f.op === 'any' ? '관계 있음' : f.op === 'none' ? '관계 없음' : `연결된 기록: ${recTitle?.(f.value) ?? '삭제된 기록'}`;
   if (f.key === 'parent') return `기록: ${recTitle?.(f.value) ?? '삭제된 기록'}`; // 기록 안의 표의 줄이 속한 부모(rectable.ts)
   if (f.key === CHK_KEY) return f.op === 'any' ? '체크 목록 있음' : f.op === 'none' ? '체크 목록 없음' : `체크 진행률 ${f.value}% ${f.op === 'gte' ? '이상' : '이하'}`;
+  if (f.key === CATQ) return f.op === 'on' ? '분류하지 못함' : '';
   if (f.key === NOB) return f.op === 'on' ? '예산 제외' : '예산에 포함'; // 가계부의 숨은 값(model.ts). 가계부 화면의 합계를 이루는 내역을 표로 볼 때 걸린다
   const p = f.key === 'title' ? TITLE : props.find(x => x.key === f.key); if (!p) return '';
   const v = f.value === '@done' ? doneOption(p) ?? '완료' : p.key === 'kind' ? kindName?.(f.value) ?? f.value : p.type === 'rel' ? recTitle?.(f.value) ?? '삭제된 기록' : f.value;

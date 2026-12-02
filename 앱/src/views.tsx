@@ -9,7 +9,7 @@ import { plainText } from './md';
 import { addRec, agendaFor, holidaySet, movedNow, patchRec, recsOf, renameWithToast, rowTotal, S, showToast } from './store';
 import { Ck, Cover, Empty, Ico, isComposing, NamedCtx, openDrill, openRec, Pic, setUI, Stars, tintHue, UI, vt } from './ui';
 import { DateField, RelField, Select } from './inputs';
-import { Aux, CALC_LABEL, CalcFn, calcOf, calcsFor, calcText, calcValue, Col, ColState, getter, hideCol, moveCol } from './columns';
+import { Aux, CALC_LABEL, CalcFn, calcOf, calcsFor, calcText, calcValue, Col, ColState, getter, hideCol, moveCol, clampW, setColW } from './columns';
 import { tableNote } from './rectable';
 import { BOARD_CAP } from './tview';
 import { FxVal, fxText } from './formula';
@@ -117,7 +117,7 @@ const ROW = 46;
 // 그룹으로 묶은 표는 줄을 나눠 그리지 않으므로 그룹마다 처음 몇 줄만 그리고 나머지는 누르면 그린다(1만 건이 한 그룹에 몰려도 느려지지 않게)
 const GROUP_CAP = 200;
 const NO_COLS: ColState = {};
-let dragCol: string | null = null;
+let dragCol: string | null = null, resizing = false; // resizing: 칸 너비를 끄는 동안에는 칸의 차례 바꾸기(끌어 놓기)가 시작되지 않게 한다
 // cols: 보일 칸(차례대로. 계산 칸과 수식 칸 포함). every: 숨긴 것까지 모든 칸(옮기기의 기준). cs와 onCols: 보기의 칸 설정(숨김, 순서, 합계 줄의 계산)
 // ru: 계산 칸과 수식 칸의 값. filters: 지금 걸린 필터(합계와 그룹 머리를 눌러 여는 목록이 같은 조건으로 표를 다시 열 수 있게 한다)
 // empty: 줄이 하나도 없을 때 표 머리 아래에 보여 줄 안내(종류 화면이 정해서 넘긴다). sel과 onSel: 여러 줄 고르기(고르기 중이 아니면 null)
@@ -145,17 +145,26 @@ export function Table({ recs, cols, every, kind, groupBy, sort, onSort, onAddPro
   const onX = () => { const b = bx.current, h = hd.current; if (!b || !h) return; h.scrollLeft = b.scrollLeft; const on = b.scrollLeft > 2; if (on !== b.hasAttribute('data-x')) { b.toggleAttribute('data-x', on); h.toggleAttribute('data-x', on); } };
   // 표지나 사진이 있는 표에만 작은 그림 칸을 둔다(가계부처럼 그림이 없는 표는 제목이 왼쪽 끝에서 시작한다)
   const thumbs = useMemo(() => hasCover(kind ?? undefined) || recs.some(r => r.photos[0] || (!kind && hasCover(S.kinds.get(r.kind)))), [kind, recs]);
-  const w = cols.map(c => CW[c.type] || CW.text), add = !!onAddProp, nc = cols.length;
-  const tpl = `${thumbs ? '28px ' : ''}minmax(var(--tmin),2fr) ${w.map(x => x[0]).join(' ')}${add ? ' 30px' : ''}`, minw = `calc(${(thumbs ? 28 + 14 : 0) + w.reduce((s, x) => s + x[1], 0) + (add ? 30 : 0) + 14 * (nc + (add ? 1 : 0)) + 8}px + var(--tmin))`;
+  // 칸 너비: 사용자가 머리 칸의 경계를 끌어 정한 값(cs.w)이 있으면 그 값, 없으면 유형에 따른 기본 너비. 끄는 동안은 live가 앞선다
+  const [live, setLive] = useState<{ id: string; w: number } | null>(null), wpx = (id: string) => live?.id === id ? live.w : cs.w?.[id];
+  const w = cols.map(c => { const n = wpx(c.id); return n ? [`${n}px`, n] as [string, number] : CW[c.type] || CW.text; }), add = !!onAddProp, nc = cols.length, tw = wpx('title');
+  const tpl = `${thumbs ? '28px ' : ''}${tw ? tw + 'px' : 'minmax(var(--tmin),2fr)'} ${w.map(x => x[0]).join(' ')}${add ? ' 30px' : ''}`, minw = `calc(${(thumbs ? 28 + 14 : 0) + w.reduce((s, x) => s + x[1], 0) + (add ? 30 : 0) + 14 * (nc + (add ? 1 : 0)) + 8}px + ${tw ? tw + 'px' : 'var(--tmin)'})`;
+  // 머리 칸의 오른쪽 경계: 끌면 너비를 바꾸고(놓을 때 기기에 기억), 두 번 누르면 원래 너비로 돌아간다. 마우스가 있는 화면에서만 보인다
+  const rz = (id: string, name: string) => onCols ? <i className="hrz" role="separator" aria-label={`${name} 칸 너비 조정`} {...(live?.id === id ? { 'data-on': '' } : {})} draggable={false} onMouseDown={e => e.preventDefault()} onClick={e => e.stopPropagation()}
+    onDoubleClick={e => { e.stopPropagation(); onCols(setColW(cs, id, null)); }}
+    onPointerDown={e => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); resizing = true; const x0 = e.clientX, w0 = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect().width; let last = 0;
+      const mv = (ev: PointerEvent) => { if (Math.abs(ev.clientX - x0) < 2 && !last) return; last = clampW(w0 + ev.clientX - x0); setLive({ id, w: last }); };
+      const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); resizing = false; setLive(null); if (last) onCols(setColW(cs, id, last)); };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); }} /> : null;
   // 머리 칸: 이름을 누르면 정렬, 옆의 작은 단추(올렸을 때와 고른 칸에만 보인다)는 칸 메뉴. 끌어서 칸의 차례를 바꾼다
   const all = every || cols, ids = cols.map(c => c.id);
   const moveTo = (id: string, to: number) => onCols?.({ ...cs, order: moveCol(all, cs, id, to) });
   const hb = (k: string, n: string) => <button onClick={() => onSort(k)} {...(sort.key === k ? { 'data-on': sort.dir > 0 ? '↑' : '↓' } : {})}>{n}</button>;
   const head = (c: Col) => <span key={c.id} className={'c ' + (c.type === 'fx' ? 'number fxc' : c.type === 'ru' ? 'number ru' : c.type)} data-col={c.id} {...(c.type === 'ru' ? { title: '다른 종류의 기록을 모아서 계산한 칸입니다' } : c.type === 'fx' ? { title: '같은 기록의 값으로 계산한 칸입니다' } : c.type === 'chk' ? { title: '본문의 체크 목록에서 계산한 칸입니다' } : {})}
-    {...(onCols ? { draggable: true, onDragStart: (e: React.DragEvent) => { dragCol = c.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.id); }, onDragEnd: () => { dragCol = null; document.querySelectorAll('.tr.h [data-over]').forEach(x => x.removeAttribute('data-over')); },
+    {...(onCols ? { draggable: true, onDragStart: (e: React.DragEvent) => { if (resizing) { e.preventDefault(); return; } dragCol = c.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.id); }, onDragEnd: () => { dragCol = null; document.querySelectorAll('.tr.h [data-over]').forEach(x => x.removeAttribute('data-over')); },
       onDragOver: (e: React.DragEvent) => { if (!dragCol || dragCol === c.id) return; e.preventDefault(); e.currentTarget.setAttribute('data-over', ''); }, onDragLeave: (e: React.DragEvent) => e.currentTarget.removeAttribute('data-over'),
       onDrop: (e: React.DragEvent) => { e.preventDefault(); e.currentTarget.removeAttribute('data-over'); const id = dragCol; dragCol = null; if (id && id !== c.id) moveTo(id, ids.indexOf(c.id)); } } : {})}>
-    {hb(c.id, c.name)}{onCols ? <button type="button" className="hmn" aria-label={`${c.name} 칸 메뉴`} aria-haspopup="dialog" aria-expanded={menu?.col.id === c.id} onClick={e => setMenu({ col: c, el: e.currentTarget.parentElement as HTMLElement })}><Ico k="down" /></button> : null}</span>;
+    {hb(c.id, c.name)}{onCols ? <button type="button" className="hmn" aria-label={`${c.name} 칸 메뉴`} aria-haspopup="dialog" aria-expanded={menu?.col.id === c.id} onClick={e => setMenu({ col: c, el: e.currentTarget.parentElement as HTMLElement })}><Ico k="down" /></button> : null}{rz(c.id, c.name)}</span>;
   // 합계 줄: 칸마다 고른 계산(숫자는 합계와 평균, 그 밖은 개수와 채워진 비율). 가계부의 금액은 지출만 더한다(수입과 지출을 섞어 더한 숫자는 뜻이 없다)
   const spend = kind?.id === 'money', OUT: Filter = { key: 'flow', op: 'not', value: '수입' };
   const fns = useMemo(() => cols.map(c => calcOf(kind?.id, c, cs)), [cols, cs, kind]);
@@ -185,7 +194,7 @@ export function Table({ recs, cols, every, kind, groupBy, sort, onSort, onAddPro
   const lead = (n: ReactNode) => <>{thumbs ? <span className="tc" /> : null}<span className="c ti">{n}</span></>, grid = { '--tpl': tpl, minWidth: minw } as any;
   const mi = menu ? ids.indexOf(menu.col.id) : -1;
   return <NamedCtx.Provider value={recs.length <= 60}><div className={'tbw' + (thumbs ? ' th' : '') + (sel ? ' picking' : '') + (inline ? ' inl' : '')}>
-    <div className="thd" ref={hd}><div className="tb" style={grid}><div className="tr h">{lead(hb('title', '제목'))}{cols.map(head)}{add ? <button className="padd" onClick={onAddProp} aria-label="속성 추가" title="속성 추가"><Ico k="plus" /></button> : null}</div></div></div>
+    <div className="thd" ref={hd}><div className="tb" style={grid}><div className="tr h">{lead(<>{hb('title', '제목')}{rz('title', '제목')}</>)}{cols.map(head)}{add ? <button className="padd" onClick={onAddProp} aria-label="속성 추가" title="속성 추가"><Ico k="plus" /></button> : null}</div></div></div>
     <div className="tbx" id={inline ? undefined : 'tbx'} ref={bx} onScroll={onX}><div className="tb" style={grid}>
     {virtual ? <div ref={box} style={{ height: recs.length * ROW, position: 'relative' }}><div style={{ position: 'absolute', left: 0, right: 0, top: 0, transform: `translateY(${range[0] * ROW}px)` }}>{recs.slice(range[0], range[1]).map(row)}</div></div>
       : groupRecs(recs, groupBy, S.kinds).map(([g, it]) => { const cap = inline && limit ? limit : more.has(g ?? '_') ? it.length : GROUP_CAP;

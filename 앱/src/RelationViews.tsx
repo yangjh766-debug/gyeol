@@ -235,12 +235,14 @@ function OntoMap({ nodes, lines }: { nodes: ONode[]; lines: OLine[] }) {
       // 같은 종류끼리의 선(메모와 메모의 본문 연결)은 점에서 바깥쪽 위로 도는 고리로 그린다. 아래로 향하면 이름표와 겹치므로 옆으로 돌린다
       let a0 = Math.atan2(y1 - pos.cy, x1 - pos.cx); if (!Number.isFinite(a0) || (x1 === pos.cx && y1 === pos.cy)) a0 = -Math.PI / 2; if (Math.sin(a0) > -0.2) a0 = Math.atan2(-0.35, Math.cos(a0) || 1);
       const pt = (a: number, d: number) => `${x1 + Math.cos(a) * d} ${y1 + Math.sin(a) * d}`;
-      const d = self ? `M${pt(a0 - .5, r)}C${pt(a0 - .75, r + 42)} ${pt(a0 + .75, r + 42)} ${pt(a0 + .5, r)}` : `M${x1} ${y1}L${x2} ${y2}`, mx = self ? x1 + Math.cos(a0) * (r + 36) : (x1 + x2) / 2, my = self ? y1 + Math.sin(a0) * (r + 36) : (y1 + y2) / 2;
+      // 종류 사이의 선은 곧게 긋지 않고 살짝 휘게 그린다(길이의 7%만큼 옆으로. 숫자는 휜 선의 가운데에 둔다)
+      const qx = (x1 + x2) / 2 + (y2 - y1) * .07, qy = (y1 + y2) / 2 - (x2 - x1) * .07, digits = String(l.n.toLocaleString('ko-KR')).length;
+      const d = self ? `M${pt(a0 - .5, r)}C${pt(a0 - .75, r + 42)} ${pt(a0 + .75, r + 42)} ${pt(a0 + .5, r)}` : `M${x1} ${y1}Q${qx} ${qy} ${x2} ${y2}`, mx = self ? x1 + Math.cos(a0) * (r + 36) : (x1 + 2 * qx + x2) / 4, my = self ? y1 + Math.sin(a0) * (r + 36) : (y1 + 2 * qy + y2) / 4;
       const name = `${kname(l.a)}${self ? '' : ` ↔ ${kname(l.b)}`} ${l.n}건`, open = (e: { currentTarget: Element }) => lineOpen(l, e);
       return <g key={l.a + l.b} className="oe" role="button" tabIndex={0} aria-label={`${name}, 목록 보기`} onClick={open} onKeyDown={key(open)}>
-        <path className="oe-hit" d={d} /><path className="oe-l" d={d} /><text x={mx} y={my + 4} textAnchor="middle">{l.n.toLocaleString('ko-KR')}</text></g>; })}
+        <path className="oe-hit" d={d} /><path className="oe-l" d={d} /><rect className="oe-p" x={mx - (7 + digits * 3.6)} y={my - 9} width={14 + digits * 7.2} height={18} rx={9} /><text x={mx} y={my + 4} textAnchor="middle">{l.n.toLocaleString('ko-KR')}</text></g>; })}
     {nodes.map(x => { const [cx, cy] = P(x.id), r = rad(x), open = (e: { currentTarget: Element }) => nodeOpen(x, e), hue = kindHue(S.kinds.get(x.id));
       return <g key={x.id} className={'on-n' + (x.pseudo ? ' ps' : '') + (x.sub ? ' sb' : '')} role="button" tabIndex={0} aria-label={`${x.name} ${x.n}${x.pseudo ? '개 이름' : '건'}, ${x.pseudo ? '사람과 장소 화면 열기' : '목록 보기'}`} onClick={open} onKeyDown={key(open)} style={{ '--th': hue } as any}>
-        {x.sub ? <rect x={cx - r} y={cy - r} width={r * 2} height={r * 2} rx={3} /> : <circle cx={cx} cy={cy} r={r} />}<text x={cx} y={cy + r + 15} textAnchor="middle"><tspan className="on-nm">{x.name}</tspan><tspan dx="4">{x.n.toLocaleString('ko-KR')}</tspan></text></g>; })}
+        {x.sub ? <rect x={cx - r} y={cy - r} width={r * 2} height={r * 2} rx={6} /> : <circle cx={cx} cy={cy} r={r} />}<text x={cx} y={cy + r + 15} textAnchor="middle"><tspan className="on-nm">{x.name}</tspan><tspan dx="4">{x.n.toLocaleString('ko-KR')}</tspan></text></g>; })}
   </svg></div>;
 }

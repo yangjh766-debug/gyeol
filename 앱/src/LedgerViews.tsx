@@ -29,7 +29,7 @@ export function CardImport({ onClose }: { onClose?: () => void }) {
     setBusy(false); if (inp.current) inp.current.value = '';
   };
   const money = recsOf('money'), cl = catList();
-  const plan = useMemo(() => file && map ? cardPlan(cardRows(file.rows, head, map, year), money, cl) : null, [file, head, map, money]);
+  const plan = useMemo(() => file && map ? cardPlan(cardRows(file.rows, head, map, year), money, cl, prefsOf(S.settings).spendRules) : null, [file, head, map, money, S.settings]);
   const heads = file ? file.rows[head] || [] : [], colOpts: [string, string][] = [['-1', '없음'], ...heads.map((h, i) => [String(i), h || `${i + 1}번째 칸`] as [string, string])];
   const sample = (i: number) => i < 0 || !file ? '' : file.rows.slice(head + 1, head + 4).map(r => r[i]).filter(Boolean).join(', ');
   const setCol = (k: keyof CardMap, v: string | null) => setMap(m => m && ({ ...m, [k]: Number(v ?? -1) }));

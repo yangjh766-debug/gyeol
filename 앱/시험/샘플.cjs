@@ -782,13 +782,15 @@ const page = () => `<!doctype html><html><head><meta charset="utf-8"><meta name=
         await shot('실행_주간');
         if (!(await p.evaluate(() => { const g = document.querySelector('.wk .tt-b.rtg'); g?.click(); return !!g; }))) bad('주간 일정표에 루틴 묶음 블록이 없습니다');
         await W(400); const gp = await p.evaluate(() => document.querySelector('.pop.wk-pop')?.textContent || ''); if (!/스트레칭/.test(gp) || !/일기 쓰기/.test(gp)) bad('루틴 묶음 창에 블록이 없습니다 ' + gp.slice(0, 80)); await shot('실행_루틴묶음'); await p.keyboard.press('Escape'); await W(300);
-        if (narrow) { await p.evaluate(() => [...document.querySelectorAll('.wk-strip button')].find(e => /^수/.test(e.textContent))?.click()); await W(300); }
+        // 분기 결산 블록은 내일에 놓인다(samples.ts). 요일을 박아 두면 다른 요일에 돌릴 때 어긋나므로 내일의 요일로 찾고, 옮길 곳은 창이 내놓는 요일 가운데 그 블록의 날과 오늘이 아닌 첫 요일로 고른다
+        const DN = ['일', '월', '화', '수', '목', '금', '토'], tomorrow = DN[new Date(Date.now() + 86400000).getDay()], weekEnd = [0, 6].includes(new Date().getDay());
+        if (narrow) { await p.evaluate(d => [...document.querySelectorAll('.wk-strip button')].find(e => e.textContent.trim().startsWith(d))?.click(), tomorrow); await W(300); }
         const moved = await p.evaluate(() => { const b = [...document.querySelectorAll('.wk .tt-b[data-id]')].find(e => e.textContent.includes('분기 결산')); b?.click(); return !!b; }); await W(400);
-        if (!moved) bad('주간 일정표에 분기 결산 블록이 없습니다');
+        if (!moved) { if (!weekEnd) bad('주간 일정표에 분기 결산 블록이 없습니다'); } // 주의 마지막 날에는 내일이 다음 주라 이 주의 표에 없다
         else {
           await p.evaluate(() => [...document.querySelectorAll('.wk-pb .dd.tool')][0]?.click()); await W(300);
-          await p.evaluate(() => [...document.querySelectorAll('.pop .opt')].find(e => /^목요일/.test(e.textContent.trim()))?.click()); await W(500);
-          if (!/목요일 10:00~11:30으로 옮겼습니다/.test(await toastT())) bad('블록 창에서 요일을 바꾸지 못했습니다 ' + await toastT());
+          const to = await p.evaluate(([tm, td]) => { const o = [...document.querySelectorAll('.pop .opt')].map(e => e.textContent.trim()), pick = o.find(t => /^.요일/.test(t) && t[0] !== tm && t[0] !== td) || o.find(t => /^.요일/.test(t) && t[0] !== tm); [...document.querySelectorAll('.pop .opt')].find(e => e.textContent.trim() === pick)?.click(); return pick ? pick[0] : ''; }, [tomorrow, DN[new Date().getDay()]]); await W(500);
+          if (to && !new RegExp(to + '요일 10:00~11:30으로 옮겼습니다').test(await toastT())) bad('블록 창에서 요일을 바꾸지 못했습니다 ' + to + ' ' + await toastT());
           await p.keyboard.press('Escape'); await W(200); await undoT();
         }
         // 루틴 놓기: 오늘 화면의 하루 일정표에서 저녁 정리를 놓고 실행 취소

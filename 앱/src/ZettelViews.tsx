@@ -91,7 +91,7 @@ export function TidyBand({ rec, before }: { rec: Rec; before: () => void }) {
 /* ---------- 기록 창: 연결 안 된 언급 ---------- */
 // 다른 기록의 제목이 본문에 나오는데 연결되지 않은 것을 알려 주고, 누르면 [[제목]]으로 바꾼다. set은 본문 입력 칸의 글도 함께 바꾸는 일(기록 창이 넘긴다)
 export function Mentions({ rec, before, set }: { rec: Rec; before: () => void; set: (body: string) => void }) {
-  const v = useV(), list = useMemo(() => ['ask', 'stress', 'quiz', 'inbox', 'focus'].includes(rec.kind) ? [] : unlinkedMentions(rec, mentionsNow()), [rec.id, rec.body, rec.title, v]);
+  const v = useV(), list = useMemo(() => ['ask', 'stress', 'quiz', 'inbox', 'focus', 'file'].includes(rec.kind) ? [] : unlinkedMentions(rec, mentionsNow()), [rec.id, rec.body, rec.title, v]);
   if (!list.length) return null;
   // 하나를 연결할 때는 문맥에 보인 그 자리를 바꾸고, 모두 연결할 때는 제목마다 처음 나온 자리를 바꾼다. 실행 취소 한 번으로 돌아온다
   const link = (ms: { title: string; at?: number }[]) => { before(); const b0 = S.recs.get(rec.id)!.body; let body = b0; for (const m of ms) body = m.at != null ? linkAt(body, m.at, m.title, linkMention) : linkMention(body, m.title); if (body === b0) return; patchRec(rec.id, { body }, { undo: true }); set(body); showToast(ms.length > 1 ? `본문에 언급된 기록 ${ms.length}건을 연결했습니다` : `${ms[0].title} 기록과 연결했습니다`, true); };

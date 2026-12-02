@@ -38,6 +38,7 @@ import { MakeTodo, TracePanel, TripBox } from './StitchViews';
 import { TODO_FROM } from './stitch';
 import { FavStar } from './FavViews';
 import { SendButton } from './GcalViews';
+import { DocBox } from './DocViews';
 import { sendable } from './calendar';
 // 비어 있으면 접어 두는 지식 종류의 공통 속성
 const KNOW_FOLD = ['type', 'by', 'status', 'prio', 'gist'];
@@ -164,7 +165,7 @@ export function Sheet() {
   const plist = (kind?.props || []).filter(p => !(isChore && p.key === 'every' && rec.props.freq !== '직접 지정') && !(rec.kind === 'recipe' && p.key === 'ing') && !(p.key === 'paraIn' && !rec.props.para));
   const folded = more || !KNOW_KINDS.includes(rec.kind) ? [] : plist.filter(p => KNOW_FOLD.includes(p.key) && (rec.props[p.key] == null || rec.props[p.key] === ''));
   // 다른 종류로 옮기기: 빠른 입력이 종류를 잘못 알아봤을 때 쓴다. 메뉴에 보이는 같은 공간의 종류로만 옮긴다
-  const nav = prefsOf(S.settings), targets = kind?.sub ? [] : sortByOrder(kindList().filter(k => k.id !== rec.kind && !k.hidden && !k.sub && !nav.hidden.includes(k.id) && !['ask', 'stress', 'inbox', 'focus'].includes(k.id) && k.space === kind?.space), nav.order);
+  const nav = prefsOf(S.settings), targets = kind?.sub || rec.kind === 'file' ? [] : sortByOrder(kindList().filter(k => k.id !== rec.kind && !k.hidden && !k.sub && !nav.hidden.includes(k.id) && !['ask', 'stress', 'inbox', 'focus', 'file'].includes(k.id) && k.space === kind?.space), nav.order);
   const moveTo = (to: string | null) => { const k = to ? S.kinds.get(to) : undefined; if (!k) return; flush(); const from = kind?.name || '', m = moveRec(rec.id, k.id); if (!m) return;
     showToast(`${from}에서 ${josa(k.name, '으로')} 옮겼습니다${m.lost.length ? `. 옮기지 못한 속성: ${m.lost.join(', ')}` : ''}`, true); };
   return <>
@@ -196,6 +197,7 @@ export function Sheet() {
       {rec.kind === 'wproject' ? <ProjectBox rec={rec} before={flush} /> : null}
       {rec.kind === 'wpack' ? <PackBox rec={rec} /> : null}
       {rec.kind === 'trip' ? <TripBox rec={rec} before={flush} /> : null}
+      <DocBox rec={rec} />
       {rec.kind === 'dinner' && rec.props.date === today() && rec.props.state === '추천' ? <div className="quiz-q dn"><DinnerActions d={rec} /></div> : null}
       <Editor rec={rec} taRef={bodyRef} linked={links.out} onInput={onBody} onLeave={flush} onLink={x => { flush(); openRec(x.id); }}
         placeholder={rec.kind === 'quiz' ? '내 답과 이유를 적습니다. 막히면 확실히 아는 것과 추측하는 것을 한 줄씩 써 봅니다.' : rec.kind === 'meeting' ? '결정, 할 일, 메모를 적습니다.' : rec.kind === 'wpack' ? '항목을 목록으로 적습니다. 한 줄에 "- 항목 이름, 기준일에서 며칠 뒤, 담당" 순서로 적습니다.' : rec.kind === 'recipe' || rec.kind === 'dinner' ? '조리 순서를 입력합니다. 줄 맨 앞에 1. 을 입력하면 번호 목록이 됩니다.' : '여기에 적습니다. [[제목]]처럼 적으면 다른 기록과 연결됩니다.'} />

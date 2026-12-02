@@ -73,7 +73,7 @@ export function tabsFor(visible: string[], more: string[] = ['insights', 'search
 export interface CardState { id: string; now: boolean }
 // focus: 오늘의 핵심 3가지, recv: 수신함, tidy: 정리할 메모(임시 메모), revisit: 다시 보기(간격 반복)
 // w로 시작하는 것은 업무 공간의 카드다(오늘 할 업무, 회신 대기, 이번 주 마감, 진행 중인 프로젝트, 회의록과 결정, 반복 업무). 개인 공간에서는 나오지 않는다
-export const CARD_ORDER = ['inbox', 'focus', 'wtoday', 'wwait', 'wweek', 'wproj', 'wmeet', 'wpack', 'todo', 'chore', 'recv', 'tidy', 'revisit', 'dinner', 'diary', 'quiz', 'ask', 'ago', 'month'];
+export const CARD_ORDER = ['inbox', 'spend', 'focus', 'wtoday', 'wwait', 'wweek', 'wproj', 'wmeet', 'wpack', 'todo', 'chore', 'recv', 'tidy', 'revisit', 'dinner', 'diary', 'quiz', 'ask', 'ago', 'month'];
 // 사용자가 정한 순서 뒤에, 순서에 없는 카드를 기본 순서로 붙인다
 export const cardOrder = (order: string[]): string[] => { const mine = order.filter((id, i) => CARD_ORDER.includes(id) && order.indexOf(id) === i); return [...mine, ...CARD_ORDER.filter(id => !mine.includes(id))]; };
 // 카드를 늘어놓는다. 지금 챙길 것이 있는 카드가 위로 오고 나머지는 아래에 접힌다. 접고 편 것을 사용자가 정해 두었으면(fold) 그 값을 따른다

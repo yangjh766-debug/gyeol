@@ -173,7 +173,7 @@ export function guessCols(src: TableSrc, year: number, ix?: TitleIx): ColGuess[]
 /* ---------- 관계로 이을 만한 칸 ---------- */
 // 종류마다 기록 제목(정리한 글자)에서 기록 id로. 관계를 걸 수 있는 종류(메뉴의 종류, 표와 클로드 요청과 수신함과 핵심 3가지는 뺀다)만
 export type TitleIx = Map<string, Map<string, string>>;
-export const NO_TARGET = ['ask', 'stress', 'focus'];
+export const NO_TARGET = ['ask', 'stress', 'focus', 'file'];
 const NO_REL = [...NO_TARGET, 'inbox'];
 const tnorm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
 export function titleIndex(recs: Iterable<Rec>, kinds: Map<string, Kind>): TitleIx {

@@ -6,7 +6,7 @@ export type PropType = 'text' | 'number' | 'rating' | 'select' | 'date' | 'check
 // named: 기본 속성의 이름을 사용자가 바꿨다는 표시(새 판의 기본 이름으로 되돌리지 않는다)
 // ro: 기록에 적힌 값이 아니라 계산한 값을 보여 주는 칸(지식 표의 연결 수 따위). 표에서 고칠 수 없고 종류 정의에는 두지 않는다
 export interface Prop { key: string; name: string; type: PropType; options?: string[]; from?: string; def?: string; to?: string; many?: boolean; back?: string; named?: boolean; ro?: boolean }
-export type ViewId = 'wall' | 'table' | 'board' | 'quad' | 'calendar' | 'photo' | 'list' | 'chores' | 'ledger' | 'pantry' | 'shop' | 'graph' | 'tray' | 'week';
+export type ViewId = 'wall' | 'table' | 'board' | 'quad' | 'calendar' | 'photo' | 'list' | 'chores' | 'ledger' | 'pantry' | 'shop' | 'graph' | 'tray' | 'week' | 'fmap';
 export type CoverStyle = 'poster' | 'square' | 'photo' | 'none';
 // 필터 하나. or는 or 안의 조건 가운데 하나라도 맞으면 통과한다(한 단계까지. or 안에 또 or를 두지 않는다). in은 날짜가 기간 안에 드는지(값은 @year 같은 상대 기간이나 2026-11-01..2026-11-30 같은 범위), not은 선택 값이 다른지, none과 any는 값이 비었는지를 본다
 export type Op = 'has' | 'gte' | 'lte' | 'is' | 'not' | 'after' | 'before' | 'in' | 'on' | 'off' | 'none' | 'any' | 'or';
@@ -44,7 +44,7 @@ export interface Rec {
 }
 
 export const TYPE_LABEL: Record<PropType, string> = { text: '글자', number: '숫자', rating: '별점', select: '선택', date: '날짜', check: '체크', tags: '태그', rel: '관계' };
-export const VIEW_LABEL: Record<ViewId, string> = { wall: '갤러리', table: '표', board: '칸반', quad: '매트릭스', calendar: '캘린더', photo: '사진 일기', list: '리스트', chores: '오늘 할 일', ledger: '이번 달', pantry: '유통기한순', shop: '살 것', graph: '연결 지도', tray: '분류', week: '주간 일정표' };
+export const VIEW_LABEL: Record<ViewId, string> = { wall: '갤러리', table: '표', board: '칸반', quad: '매트릭스', calendar: '캘린더', photo: '사진 일기', list: '리스트', chores: '오늘 할 일', ledger: '이번 달', pantry: '유통기한순', shop: '살 것', graph: '연결 지도', tray: '분류', week: '주간 일정표', fmap: '지도' };
 export const TITLE: Prop = { key: 'title', name: '제목', type: 'text' };
 export const KIND_PROP: Prop = { key: 'kind', name: '종류', type: 'select' };
 
@@ -137,6 +137,11 @@ export function builtinKinds(): Kind[] {
     // 이름 칸(relations.ts의 NAME_FIELDS)의 글자가 이 기록의 제목과 같으면 관계 색인이 잇는다
     k('person', '사람', '지식', 'none', ['table', 'list'], [p('tie', '관계', 'select', ['가족', '친구', '동료', '거래처', '기타']), p('org', '소속', 'text'), { key: 'gist', name: '한 줄 메모', type: 'text' }]),
     k('place', '장소', '지식', 'none', ['table', 'list'], [p('cat', '분류', 'select', ['식당', '카페', '여행지', '동네', '기타']), { key: 'gist', name: '한 줄 메모', type: 'text' }]),
+    // 형식과 유형의 선택지는 docfiles.ts의 DOC_FORMS, DOC_TYPES와 같아야 한다(docs.test.ts가 견준다). 이 파일은 node가 바로 불러 쓰는 도구(도구/옵시디언.mjs 따위)가 있어 다른 파일을 불러오지 않는다
+    // 파일(2026-12-01, docs.ts): 이 맥의 폴더에 있는 문서 하나가 기록 하나다. 설정에 넣은 폴더를 다리가 읽어 서버가 만든다(사용자가 직접 만들지 않는다). 메뉴에는 기록이 생긴 뒤에만 보인다(pages.tsx의 LAZY).
+    // 제목은 파일 이름, 본문은 앞부분 발췌다. 주제는 키 tags라 태그 화면에, 사람은 키 people이라 사람과 장소 화면에 잡힌다. 지도(fmap)는 문서와 주제와 사람을 점으로 그린다(DocViews.tsx).
+    // 숨은 값: fsrc(원본 파일의 경로와 크기, 고친 때, 내용 지문, 읽은 단계), flinks(이어진 문서), frefs(이어진 다른 기록), fauto(규칙과 클로드가 넣은 값)
+    k('file', '파일', '지식', 'none', ['table', 'list', 'fmap'], [p('dir', '폴더', 'select', []), p('form', '형식', 'select', ['마크다운', '텍스트', '웹 문서', '워드', '파워포인트', '엑셀', '한글', 'PDF']), p('type', '유형', 'select', ['보고서', '회의록', '계획', '안내와 지침', '메모', '자료', '기록', '기타']), p('date', '수정일', 'date'), { key: 'gist', name: '한 줄 요약', type: 'text' }, p('tags', '주제', 'tags'), p('people', '사람', 'tags'), p('orgs', '조직', 'tags')]),
     k('meeting', '회의록', '업무', 'none', ['list', 'table', 'calendar'], [DATE, p('people', '참석', 'tags'), TAGS]),
     // 앱에서 클로드에게 보낸 요청과 클로드의 보고. 제목이 요청, 본문이 보고다
     k('ask', '클로드 요청', '클로드', 'none', ['list', 'table', 'board'], [p('status', '상태', 'select', ['대기', '진행 중', '확인 필요', '완료']), p('target', '대상', 'text'), DATE]),
@@ -189,5 +194,11 @@ export const won = (n: number): string => Math.round(n).toLocaleString('ko-KR') 
 // 가계부의 숨은 값 nob: 예산에 넣지 않는 지출(카드 문자 가져오기에서 「예산에 포함」을 끈 번호의 지출, pull.ts). 가계부에는 보이되
 // 가계부 화면의 월 합계와 예산과 분류별 지출, 오늘 화면의 지출, 인사이트, 시뮬레이션에서 뺀다. 표의 합계 줄과 여행 경비, 고정 지출의 짝은 빼지 않는다(보이는 줄을 그대로 센다)
 export const NOB = 'nob';
+// 미분류(2026-12-01, 사용자 요청): 카드 문자나 카드 내역 파일로 들어오며 분류를 맞히지 못해 기타로 둔 지출의 숨은 값. 분류를 고치면 미분류로 보지 않는다
+export const CATQ = 'catq';
+// 확인 전(2026-12-01 밤): catq의 값은 앱이 짐작한 분류다(처음 넣었을 때의 값 true는 기타). 분류가 그 값 그대로면 확인 전이고, 사용자가 분류를 바꾸면 저절로 풀리며 확인을 누르면 false로 둔다
+export const guessedCat = (r: Rec): string | null => { const q = r.props[CATQ]; return q === true ? '기타' : typeof q === 'string' && q ? q : null; };
+export const toReview = (r: Rec): boolean => { const g = guessedCat(r); return g != null && !r.deleted && r.props.flow !== '수입' && (r.props.cat || '기타') === g; };
+export const uncat = (r: Rec): boolean => toReview(r) && (r.props.cat || '기타') === '기타';
 export const inBudget = (r: Rec): boolean => r.props.flow !== '수입' && !r.props[NOB];
 export const NOB_OFF: Filter = { key: NOB, op: 'off', value: '' };

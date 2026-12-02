@@ -265,3 +265,26 @@ export function sampleNotes(now = Date.now()): RawNote[] {
     { id: 'sample-note-0003', mod: now - 1 * h, made: now - 2 * h, text: '주말 나들이 생각\n수목원은 오전에 가야 한적하다\n도시락은 전날 준비' },
   ];
 }
+
+// 폴더의 문서 넣기의 예시(docs.ts): 샘플 판은 폴더를 읽지 않고 이 지어낸 문서 여덟 개로 파일 화면의 표와 지도, 관계가 어떻게 보이는지만 보여 준다(main.tsx가 이 브라우저에만 넣는다).
+// 폴더, 파일 이름, 사람과 모임 이름은 모두 지어낸 것이다. 문서끼리의 연결(flinks)과 다른 기록과의 연결(frefs), 규칙과 클로드가 넣은 값(fauto)까지 실제와 같은 모양으로 둔다
+export function sampleDocs(now = Date.now()): In[] {
+  const T = today(), d = (n: number) => addDays(T, -n), root = '/Users/sample/Documents/글쓰기 자료', id = (n: number) => 'sample-doc-' + n;
+  const doc = (n: number, rel: string, form: string, days: number, st: 0 | 1 | 2, o: { gist?: string; type?: string; tags?: string[]; people?: string[]; orgs?: string[]; links?: number[]; refs?: string[]; body?: string; rule?: string[]; why?: string; redo?: boolean } = {}): In => {
+    const name = rel.slice(rel.lastIndexOf('/') + 1), dir = '글쓰기 자료' + (rel.includes('/') ? '/' + rel.slice(0, rel.lastIndexOf('/')) : '');
+    return { kind: 'file', id: id(n), sample: true, title: name.slice(0, name.lastIndexOf('.')), body: o.body || '',
+      props: { dir, form, type: o.type || null, date: d(days), gist: o.gist || null, tags: o.tags || [], people: o.people || [], orgs: o.orgs || [], flinks: (o.links || []).map(id), frefs: o.refs || [],
+        fsrc: { root, rel, size: 1800 + n * 2300, mt: now - days * 86400000, h: 'sample' + n, st, ...(st === 2 ? { ch: 'sample' + n } : {}), ...(o.why ? { why: o.why } : {}), ...(o.redo ? { redo: true } : {}) },
+        fauto: st === 2 ? { tc: (o.tags || []).filter(t => !o.rule?.includes(t)), tr: o.rule || [], pc: (o.people || []).filter(p => p !== '민준'), pr: (o.people || []).filter(p => p === '민준'), oc: o.orgs || [], g: o.gist, ty: o.type } : { tr: o.tags || [], pr: o.people || [] } } };
+  };
+  return [
+    doc(1, '기록 습관 연구 노트.md', '마크다운', 3, 2, { gist: '기록을 꾸준히 남기려면 입력에 드는 동작을 줄여야 한다는 관찰을 정리한 노트', type: '메모', tags: ['기록 습관', '글쓰기'], people: ['민준'], links: [3, 4], rule: ['글쓰기'], body: '기록이 끊기는 때를 살펴보면 대개 입력이 번거로운 날이다. 민준과 이야기하며 정리한 내용을 적어 둔다. 빠른 입력 설계 메모와 주간 돌아보기 양식을 함께 본다.' }),
+    doc(2, '모임/독서 모임 운영 안내.md', '마크다운', 12, 2, { gist: '독서 모임의 진행 순서와 책 고르는 방법, 장소를 안내하는 문서', type: '안내와 지침', tags: ['독서 모임', '운영'], people: ['민준', '서연'], orgs: ['동네 책방'], links: [5], refs: ['sample-art-read'], body: '매달 둘째 주 토요일에 동네 책방에서 모인다. 진행은 서연이 맡고 책은 돌아가며 고른다. 지난 기록은 11월 모임 회의록에 있다.' }),
+    doc(3, '초안/빠른 입력 설계 메모.md', '마크다운', 5, 2, { gist: '한 줄로 적으면 종류와 속성을 알아서 나누는 빠른 입력의 설계를 적은 메모', type: '메모', tags: ['기록 습관', '화면 설계'], links: [1], body: '입력은 두 번 안에 끝낸다. 기록 습관 연구 노트에서 나온 결론을 화면으로 옮긴다.' }),
+    doc(4, '주간 돌아보기 양식.txt', '텍스트', 20, 2, { gist: '한 주의 기록을 돌아볼 때 쓰는 질문 세 가지를 담은 양식', type: '자료', tags: ['돌아보기', '기록 습관'], body: '이번 주에 가장 오래 남은 일은 무엇인가. 미룬 일은 왜 미뤘는가. 다음 주에 하나만 바꾼다면 무엇인가.' }),
+    doc(5, '모임/11월 모임 회의록.docx', '워드', 9, 2, { gist: '11월 독서 모임에서 다음 책과 발제 순서를 정한 회의록', type: '회의록', tags: ['독서 모임'], people: ['서연', '지호'], orgs: ['동네 책방'], links: [2], redo: true, body: '다음 책은 소설로 정했다. 발제는 지호가 맡는다. 장소는 동네 책방 2층.' }),
+    doc(6, '겨울 여행 준비 목록.md', '마크다운', 2, 1, { tags: ['여행'], people: ['민준'], body: '민준과 가는 겨울 여행의 준비물과 예약할 것을 적은 목록. 숙소, 기차표, 두꺼운 양말.' }),
+    doc(7, '초안/예산 계획표.xlsx', '엑셀', 30, 1, { body: '항목 금액 비고 모임 장소 대관 간식 책 구입' }),
+    doc(8, '참고 논문 모음.pdf', 'PDF', 45, 0, { why: 'name' }),
+  ];
+}

@@ -2,10 +2,10 @@
 // 읽는 일과 해석은 cardsms.ts(카드 승인 문자)와 notesdb.ts(메모 앱)에 있고, 여기서는 이미 있는 기록과 견주어 넣을 것과 건너뛸 것을 고른다.
 // 서버(worker.ts의 /api/pull/sms, /api/pull/notes)가 쓰고, 샘플 판은 지어낸 문자와 메모로 같은 계산을 돌려 보여 준다. logic.test.ts로 시험한다.
 // 문자와 메모의 내용은 클로드에게 보내지 않는다. 모두 규칙으로만 한다.
-import { NOB, Rec } from './model';
+import { CATQ, NOB, Rec } from './model';
 import { CardSms, parseCardSms, RawSms, sameNum } from './cardsms';
 import { RawNote } from './notesdb';
-import { catFor, sameShop, shopCats, shopNorm, spendKey } from './cardfile';
+import { CatRule, catFor, ruleFor, sameShop, shopCats, shopMemo, shopNorm, spendKey } from './cardfile';
 import { Draft, SAID_KINDS, shortDraft, shortKey } from './capture';
 import { inboxDraft, looksLikeDiary } from './inbox';
 import type { SmsSender } from './prefs';
@@ -21,7 +21,7 @@ export interface SmsCounts { read: number; added: number; known: number; same: n
 export interface SmsPlan { add: SmsAdd[]; del: { id: string; key: string }[]; counts: SmsCounts; sum: number; last: number }
 // msgs: 다리가 읽은 문자, money와 gone: 지금 있는 가계부 기록과 지운 가계부 기록, cats: 분류 선택지, senders: 설정의 번호 목록
 // sinceMs: 이보다 앞서 받은 문자는 보지 않는다. seen: 지난번까지 본 문자의 마지막 때(건수는 그 뒤에 받은 문자만 센다. 0이면 모두)
-export function smsPlan(msgs: RawSms[], money: Rec[], gone: Rec[], cats: string[], senders: SmsSender[], o: { sinceMs: number; seen?: number; tz?: number }): SmsPlan {
+export function smsPlan(msgs: RawSms[], money: Rec[], gone: Rec[], cats: string[], senders: SmsSender[], o: { sinceMs: number; seen?: number; tz?: number; rules?: CatRule[] }): SmsPlan {
   const tz = o.tz ?? 540, seen = o.seen || 0, c: SmsCounts = { read: 0, added: 0, known: 0, same: 0, canceled: 0, pairs: 0, missed: 0, foreign: 0, failed: 0, other: 0 };
   const known = new Set<string>(); for (const r of [...money, ...gone]) { if (typeof r.props?.sms === 'string') known.add(r.props.sms); if (typeof r.props?.smsX === 'string') known.add(r.props.smsX); }
   const senderOf = (num: string) => senders.find(s => sameNum(s.num, num));
@@ -43,13 +43,14 @@ export function smsPlan(msgs: RawSms[], money: Rec[], gone: Rec[], cats: string[
     if (orig) { taken.add(orig.id); del.push({ id: orig.id, key: m.key }); c.canceled++; } else if (fresh) c.missed++;
   }
   // 이미 있는 지출: 문자로 만든 것이 아닌 지출과 날짜, 금액, 가맹점이 같으면 건너뛴다. 같은 것이 둘이면 둘까지(있는 수만큼만 뺀다)
-  const pool = live.filter(r => typeof r.props.sms !== 'string' && typeof r.props.date === 'string' && Number(r.props.amount)), used = new Set<string>(), lastCat = shopCats(money), add: SmsAdd[] = []; let sum = 0;
+  const pool = live.filter(r => typeof r.props.sms !== 'string' && typeof r.props.date === 'string' && Number(r.props.amount)), used = new Set<string>(), lastCat = shopCats(money), memo = shopMemo(money), add: SmsAdd[] = []; let sum = 0;
   for (const { m, p, s } of pays) {
     const title = p.title || '카드 결제', k = spendKey(p.date, p.amount, title);
     const hit = pool.find(r => !used.has(r.id) && spendKey(r.props.date, Number(r.props.amount), r.title) === k) || pool.find(r => !used.has(r.id) && r.props.date === p.date && Math.round(Number(r.props.amount)) === p.amount && sameShop(r.title, title));
     if (hit) { used.add(hit.id); if (m.at > seen) c.same++; continue; }
-    const from = [s.name || '카드', p.time, p.plan].filter(Boolean).join(', ');
-    add.push({ key: m.key, at: m.at, title, body: `카드 문자에서 가져옴(${from})`, props: { amount: p.amount, flow: '지출', cat: catFor(title, lastCat, cats).cat, pay: '카드', date: p.date, tags: [], sms: m.key, smsOf: { n: s.num, t: p.title }, ...(s.budget ? {} : { [NOB]: true }) } });
+    // 같은 가맹점의 지출을 전에 고쳐 두었으면 그 분류, 태그, 제목을 따른다(cardfile.ts의 shopMemo)
+    const from = [s.name || '카드', p.time, p.plan].filter(Boolean).join(', '), was = memo.get(shopNorm(title)), ru = ruleFor(title, o.rules), cf = ru ? { cat: ru.cat, from: 'rule' as const } : was?.cat ? { cat: was.cat, from: 'same' as const } : catFor(title, lastCat, cats);
+    add.push({ key: m.key, at: m.at, title: was?.title || title, body: `카드 문자에서 가져옴(${from})`, props: { amount: p.amount, flow: '지출', cat: cf.cat, pay: '카드', date: p.date, tags: ru?.tags?.length ? [...ru.tags] : was ? [...was.tags] : [], sms: m.key, smsOf: { n: s.num, t: p.title }, ...(cf.from === 'guess' ? { [CATQ]: cf.cat } : {}), ...(s.budget ? {} : { [NOB]: true }) } });
     sum += p.amount;
   }
   c.added = add.length;

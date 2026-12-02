@@ -4,9 +4,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { CATS, fmt, josa, today, uid, won } from './model';
 import { bulkAdd, holidaySet, patchRec, pullOf, pushUndo, recsOf, removeWhere, S, saveSettings, setPull, showToast, useV } from './store';
-import { NotesSet, prefsOf, SmsSender, SmsSet, smsSince } from './prefs';
+import { NotesSet, prefsOf, SmsSender, SmsSet, smsSince, SPEND_RULE_MAX, SpendRule, spendRulesOf } from './prefs';
+import { Select } from './inputs';
 import { cleanNum, sameNum, SENDER_MAX } from './cardsms';
 import { cleanFolder, NOTE_FOLDER } from './notesdb';
+import { cleanList, RemindSet } from './remind';
 import { notePlan, noteReport, PullState, smsPlan, smsReport, pullWhen } from './pull';
 import { SAMPLE_NOTE_FOLDERS, SAMPLE_SENDERS, sampleNotes, sampleSms } from './samples';
 import { authHeaders, useSync } from './sync';
@@ -34,7 +36,7 @@ function stateText(st: PullState | null, unit: string): string {
 // 샘플 판: 지어낸 문자로 같은 계획을 세워 이 브라우저에만 넣는다(실행 취소 한 번)
 async function sampleSmsRun(): Promise<string> {
   const p = prefsOf(S.settings), now = Date.now(), cats = S.kinds.get('money')?.props.find(x => x.key === 'cat')?.options || CATS;
-  const plan = smsPlan(sampleSms(today()), recsOf('money'), [...S.recs.values()].filter(r => r.deleted && r.kind === 'money'), cats, p.connect.sms.senders, { sinceMs: 0 });
+  const plan = smsPlan(sampleSms(today()), recsOf('money'), [...S.recs.values()].filter(r => r.deleted && r.kind === 'money'), cats, p.connect.sms.senders, { sinceMs: 0, rules: p.spendRules });
   const ids = plan.add.map(() => uid()); await bulkAdd(plan.add.map((a, i) => ({ id: ids[i], kind: 'money', title: a.title, body: a.body, props: a.props })), false);
   const set = new Set(ids); if (ids.length) pushUndo(() => { removeWhere(r => set.has(r.id), false); });
   const text = smsReport(plan.counts), old = pullOf('sms');
@@ -111,8 +113,40 @@ export function SmsSettings() {
   </section>;
 }
 
-/* ---------- 설정 > 자료: 메모 앱에서 가져오기 ---------- */
-export function NotesSettings() {
+/* ---------- 설정 > 가계부: 분류 규칙 ----------
+   가맹점 이름에 이 말이 들어 있으면 이 분류로. 카드 문자와 카드 내역 파일로 들어오는 지출에 쓴다(cardfile.ts의 ruleFor). 클로드에게 요청해도 만들 수 있다(set_spend_rule) */
+export function SpendRules() {
+  useV();
+  const rules = prefsOf(S.settings).spendRules, cats: string[] = S.kinds.get('money')?.props.find(x => x.key === 'cat')?.options || CATS, w = useRef<HTMLInputElement>(null), [cat, setCat] = useState('');
+  const save = (list: SpendRule[]) => saveSettings({ spendRules: spendRulesOf(list) });
+  const add = () => { const v = (w.current?.value || '').replace(/\s+/g, ' ').trim().slice(0, 20), c = cat || cats[0];
+    if (v.length < 2) return showToast('가맹점 이름에 포함된 단어를 두 글자 이상 입력해 주세요');
+    if (rules.length >= SPEND_RULE_MAX && !rules.some(r => r.w.toLowerCase() === v.toLowerCase())) return showToast(`분류 규칙은 ${SPEND_RULE_MAX}개까지 만들 수 있습니다`);
+    save([...rules, { w: v, cat: c }]); if (w.current) w.current.value = ''; showToast(`가맹점 이름에 「${v}」가 포함되어 있으면 ${c} 분류로 등록합니다`); };
+  return <section><h2>분류 규칙</h2><p>가맹점 이름에 지정한 단어가 포함되어 있으면 해당 분류로 등록합니다. 카드 문자와 카드 내역 파일로 추가되는 지출에 적용되며, 기존 지출은 변경하지 않습니다. 클로드에게 "CU는 앞으로 편의점으로 넣어 줘"처럼 요청해도 규칙이 만들어집니다.</p>
+    {rules.length ? rules.map((r, i) => <div key={r.w} className="trow"><div className="o"><b>{r.w}</b><small>{r.cat} 분류{r.tags?.length ? `, 태그 ${r.tags.join(', ')}` : ''}</small></div>
+      <div className="ctl"><button className="tool del" aria-label={`${r.w} 규칙 삭제`} onClick={() => { save(rules.filter((_, k) => k !== i)); showToast(`「${r.w}」 규칙을 삭제했습니다`); }}><Ico k="x" /></button></div></div>) : <p className="note-ex">아직 규칙이 없습니다.</p>}
+    <div className="form pl-add"><input ref={w} type="text" placeholder="가맹점 이름에 포함된 단어, 예: CU" aria-label="가맹점 이름에 포함된 단어" onKeyDown={e => { if (!isComposing(e) && e.key === 'Enter') add(); }} /><Select label="분류" value={cat || cats[0]} options={cats.map(c => [c, c] as [string, string])} onChange={v => setCat(v || '')} /><button className="btn p" onClick={add}>추가</button></div>
+  </section>;
+}
+
+/* ---------- 설정 > 자료: 일정을 미리 알림으로 ---------- */
+const saveRemind = (patch: Partial<RemindSet>) => { const p = prefsOf(S.settings); saveSettings({ connect: { ...p.connect, reminders: { ...p.connect.reminders, ...patch } } }); };
+export function RemindSettings() {
+  useV();
+  const sync = useSync(), r = prefsOf(S.settings).connect.reminders, [busy, run] = useBusy('remind-sync'), off = sync === 'off', [msg, setMsg] = useState('');
+  const send = async () => { try { const j = await post('/api/remind/sync', {}); setMsg(j.text || '보냈습니다'); showToast(j.text || '미리 알림으로 보냈습니다'); } catch (e: any) { setMsg(e?.message || '보내지 못했습니다'); showToast(e?.message || '미리 알림으로 보내지 못했습니다'); } };
+  return <section><h2>일정을 미리 알림으로</h2><p>일정을 이 맥의 미리 알림 앱에 추가합니다. iCloud를 사용 중이면 아이폰의 미리 알림에도 표시됩니다. 오늘과 앞으로의 일정만 보내며, 제목, 날짜, 시간, 장소만 전달합니다. 일정의 시간을 수정하면 미리 알림도 수정하고, 일정을 삭제하면 미리 알림도 삭제합니다. 미리 알림 앱에서 수정한 내용은 결 앱에 반영되지 않습니다. 기본 설정은 꺼져 있습니다.</p>
+    <div className="trow"><div className="o"><b>일정을 미리 알림으로 보내기</b><small>켜 두면 맥에서 결 앱을 실행하는 동안 10분마다 새 일정과 변경된 일정을 보냅니다. 처음 보낼 때 맥에서 미리 알림 사용을 허용할지 묻습니다</small></div><div className="ctl"><Sw on={r.on} label="일정을 미리 알림으로 보내기" onChange={v => saveRemind({ on: v })} /></div></div>
+    {r.on ? <>
+      <div className="trow"><div className="o"><b>알림 시각</b><small>시간이 정해진 일정은 시작 전에 알립니다. 종일 일정은 해당 날짜의 미리 알림으로 추가됩니다</small></div><div className="ctl"><Seg value={String(r.lead)} label="알림 시각" options={[['0', '정시'], ['10', '10분 전'], ['30', '30분 전'], ['60', '1시간 전']]} onChange={v => saveRemind({ lead: Number(v) })} /></div></div>
+      <div className="trow"><div className="o"><b>추가할 목록</b><small>비워 두면 미리 알림의 기본 목록에 추가합니다. 없는 목록 이름을 입력하면 해당 이름으로 목록을 만듭니다</small></div><div className="ctl"><input className="cin" key={r.list} defaultValue={r.list} placeholder="기본 목록" aria-label="미리 알림 목록 이름" onBlur={e => { const v = cleanList(e.target.value); if (v !== r.list) saveRemind({ list: v }); }} onKeyDown={e => { if (!isComposing(e) && e.key === 'Enter') e.currentTarget.blur(); }} /></div></div>
+      <div className="trow"><div className="o"><b>전송 상태</b><small role="status">{msg || (off ? '맥의 결 서버에 연결되어 있을 때 보낼 수 있습니다' : '새 일정은 10분 안에 자동으로 보냅니다. 바로 보내려면 버튼을 눌러 주세요')}</small></div><div className="ctl"><button className="btn sm" disabled={busy || off} onClick={() => run(send)}>{busy ? '보내는 중' : '지금 보내기'}</button></div></div>
+    </> : null}
+  </section>;
+}
+
+/* ---------- 설정 > 자료: 메모 앱에서 가져오기 ---------- */export function NotesSettings() {
   useV();
   const sync = useSync(), n = prefsOf(S.settings).connect.notes, st = pullOf('notes'), [busy, run] = useBusy('pull-notes'), off = !SAMPLE && sync === 'off';
   const [info, setInfo] = useState<{ folders: { name: string; count: number }[]; error?: string } | null>(null), [tick, again] = useState(0);

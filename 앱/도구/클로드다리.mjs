@@ -3,6 +3,7 @@
 // 이 맥 안(127.0.0.1)에서만 듣고, 서버와 같은 비밀번호가 있어야 받는다. 클로드가 쓸 수 있는 것은 결 앱의 기록 도구와 웹 검색뿐이다.
 // 사진 앱 연동(/photos/day, /photos/file)은 클로드를 부르지 않고 다리가 사진 보관함을 읽기만 한다(아래 사진 앱 묶음).
 // 끌어오기(/sms/list, /sms/senders, /notes/folders, /notes/list)도 클로드를 부르지 않는다. 다리가 문자 보관함과 메모 보관함을 sqlite3 읽기 전용으로 읽어 결 서버에만 돌려준다(아래 끌어오기 묶음).
+// 폴더의 문서(/files/list, /files/text, /files/reveal, /files/export. 2026-12-01)도 클로드를 부르지 않는다. 결 서버가 설정에서 읽어 넘긴 폴더 아래의 문서만 읽고(목록, 글자), 그 문서를 파인더에서 보여 주고, 결 폴더의 「온톨로지」 폴더에만 정해진 두 파일을 쓴다(아래 폴더의 문서 묶음).
 // 예외는 둘이다. 레시피의 링크를 읽는 일(서버가 web 표시를 붙인 요청)에만 웹 페이지 읽기(WebFetch)를 더 허락한다.
 // 설정에서 달력이나 메일을 켠 일기 초안과 돌아보기(서버가 ext 표시를 붙인 요청)에만 이 맥의 Claude 계정에 연결된 구글 캘린더와 지메일의 읽기 도구를 허락한다.
 // 하루 일정표에 달력 일정을 가져오는 일(/agenda. 서버가 설정에서 달력을 켰을 때만 보낸다)에는 달력의 일정 목록 읽기 도구만 허락하고, 결 도구와 웹 검색도 주지 않는다.
@@ -12,9 +13,10 @@
 // 도구를 고르는 계산은 src/bridgetools.ts에 있고 logic.test.ts로 시험한다.
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
+import { cleanRemind, REMIND_SCRIPT, remindArgs, remindDelArgs } from '../src/remind.ts';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanDir, cleanUuid, dayQuery, fileQuery, FULL_MAX, isJpeg, libRange, pickPreview, rowsToPhotos, THUMB_MAX } from '../src/photos.ts';
@@ -23,6 +25,8 @@ import { agendaTools, createTools, READ_TOOLS, splitTools as pickTools, strays }
 import { cleanSend, gcalPrompt } from '../src/gcal.ts';
 import { cleanNum, rowsToSenders, rowsToSms, SENDER_MAX, senderQuery, SMS_MAX, smsQuery } from '../src/cardsms.ts';
 import { cleanFolder, COLS_QUERY, folderPks, FOLDERS_QUERY, noteCols, notesQuery, rowsToFolders, rowsToNotes } from '../src/notesdb.ts';
+import { BATCH_CHARS, BATCH_MAX, cleanRootText, DEPTH_MAX, docText, NAME_ONLY, expandHome, EXPORT_FILES, EXPORT_MAX, extOf, FILES_MAX, isDocName, relOk, ROOT_MAX, rootProblem, segOk, sizeOk, TEXT_CAP, under, ZIP_PART_MAX } from '../src/docfiles.ts';
+import { readerOf, zipData, zipIndex } from '../src/zip.ts';
 
 const PORT = Number(process.env.JACHWI_BRIDGE_PORT) || 8790, SERVER = (process.env.JACHWI_URL || 'http://127.0.0.1:8787').replace(/\/$/, ''), TOKEN = process.env.JACHWI_TOKEN || 'dev';
 const MODEL = process.env.JACHWI_MODEL || 'sonnet', CHECK_MODEL = process.env.JACHWI_CHECK_MODEL || 'opus', LIMIT = 240000;
@@ -330,6 +334,24 @@ async function notesOpen() {
   return { ok: true, cols, folders: rowsToFolders(f.rows) };
 }
 // 폴더 이름과 메모 수(설정 화면의 확인). 메모의 제목과 본문은 읽지 않는다
+// ---------- 미리 알림(2026-12-01 밤): 일정을 맥의 미리 알림 앱에 만든다. 값은 인자로만 넘기고(src/remind.ts), 이 앱이 만든 것만 고치고 지운다 ----------
+const REMIND_FILE = join(tmpdir(), `gyeol-remind-${process.pid}.applescript`);
+function runRemind(args) {
+  try { if (!existsSync(REMIND_FILE)) writeFileSync(REMIND_FILE, REMIND_SCRIPT); } catch { return Promise.resolve({ code: -1, out: '', err: '스크립트 파일을 쓰지 못했습니다' }); }
+  return new Promise(res => { const p = spawn('/usr/bin/osascript', [REMIND_FILE, ...args], { stdio: ['ignore', 'pipe', 'pipe'] }); let out = '', err = ''; const t = setTimeout(() => p.kill(), 20000);
+    p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { err += d; }); p.on('close', code => { clearTimeout(t); res({ code, out: out.trim(), err: err.trim() }); }); p.on('error', e => { clearTimeout(t); res({ code: -1, out: '', err: String(e) }); }); });
+}
+const REMIND_DENIED = /-1743|not authori[sz]ed|허용되지|권한/i;
+async function remindPut(job) {
+  const r = cleanRemind(job); if ('error' in r) return { ok: false, text: r.error };
+  const o = await runRemind(remindArgs(r));
+  if (o.code !== 0 || !o.out) { const denied = REMIND_DENIED.test(o.err); return { ok: false, ...(denied ? { denied: true } : {}), text: denied ? '맥이 결 앱의 미리 알림 사용을 허용하지 않았습니다. 시스템 설정의 개인정보 보호 및 보안에서 자동화를 열고 결의 미리 알림을 켜 주세요.' : '미리 알림에 넣지 못했습니다.' }; }
+  return { ok: true, id: o.out.slice(0, 200) };
+}
+async function remindDel(job) {
+  const id = typeof job.id === 'string' ? job.id : ''; if (!id || id.length > 200 || /[\r\n]/.test(id)) return { ok: false, text: '미리 알림 id의 모양이 맞지 않습니다.' };
+  const o = await runRemind(remindDelArgs(id)); return o.code === 0 ? { ok: true } : { ok: false, ...(REMIND_DENIED.test(o.err) ? { denied: true } : {}), text: '미리 알림을 지우지 못했습니다.' };
+}
 async function noteFolders() { const o = await notesOpen(); return o.ok ? { ok: true, folders: o.folders.map(f => ({ name: f.name, count: f.count })) } : o; }
 // 넘겨받은 이름의 폴더에 든 메모만. 본문의 압축은 여기서 풀고(zlib) 글자는 notesdb.ts가 꺼낸다
 async function noteList(job) {
@@ -339,6 +361,104 @@ async function noteList(job) {
   const q = await sqliteRo(NOTES_DB, notesQuery(pks, o.cols), '메모', 3e7); if (!q.ok) return q;
   const r = rowsToNotes(q.rows, b => gunzipSync(b, { maxOutputLength: 4 * 1024 * 1024 }));
   return { ok: true, list: r.list, skipped: r.skipped, empty: r.empty };
+}
+
+/* ---------- 폴더의 문서: 설정에 넣은 폴더의 문서를 읽기만 한다(2026-12-01, 사용자 요청) ----------
+   클로드를 부르지 않는다. 창구는 넷이고 서로 나뉘어 있다(나중에 서버를 다른 맥으로 옮기고 읽는 쪽만 이 맥에 남길 수 있게).
+   /files/list: 폴더를 훑어 문서의 상대 경로, 크기, 고친 때만 돌려준다. /files/text: 넘겨받은 문서의 글자를 꺼낸다. /files/reveal: 그 문서를 파인더에서 보여 준다(open -R).
+   /files/export: 결 폴더의 「온톨로지」 폴더에 graph.json과 온톨로지 요약.md 두 파일만 쓴다.
+   읽을 수 있는 곳: 결 서버가 설정에서 읽어 넘긴 폴더(다섯 개까지)의 아래뿐이고, 요청마다 여기서 다시 검사한다(src/docfiles.ts). 홈 폴더 밖, 홈 폴더 자체, ~/Library,
+   점으로 시작하는 폴더와 파일(.data, .git), node_modules, 온톨로지를 내보내는 폴더는 읽지 않는다. 심볼릭 링크로 걸린 폴더는 따라가지 않고, 파일은 실제 경로(realpath)가 그 폴더 아래일 때만 읽는다.
+   확장자는 허용 목록만(md, txt, html, docx, pptx, xlsx, hwpx. pdf와 hwp는 이름만), 크기와 개수에 한도가 있다. 원본 파일은 고치거나 지우지 않는다. 기록(로그)에는 건수만 적는다 */
+const real = p => { try { return realpathSync(p); } catch { return resolve(p); } };
+const FILES_HOME = real(resolve(process.env.JACHWI_FILES_HOME || homedir()));
+const ONTO_DIR = resolve(process.env.JACHWI_ONTOLOGY_DIR || join(dirname(fileURLToPath(import.meta.url)), '..', '..', '온톨로지'));
+const OPEN_CMD = process.env.JACHWI_OPEN || '/usr/bin/open';
+const FILES_DENIED = '이 맥이 그 폴더를 열지 못하게 막고 있습니다. 시스템 설정의 개인정보 보호 및 보안에서 파일 및 폴더(또는 전체 디스크 접근 권한)를 열고, 결 맥 앱으로 켰으면 결을, 터미널에서 결 열기로 켰으면 터미널을 켜 주세요. 그런 뒤 결 앱을 끝내고 다시 켜 주세요.';
+const noPerm = e => e && (e.code === 'EPERM' || e.code === 'EACCES');
+// 설정에 적힌 폴더 하나를 실제 경로로 바꾸고 읽어도 되는 곳인지 본다
+function openRoot(text) {
+  const t = cleanRootText(text); if (!t) return { text: String(text ?? '').slice(0, 300), ok: false, error: '폴더 경로의 모양이 맞지 않습니다. /Users/로 시작하는 경로나 ~/로 시작하는 경로를 넣어 주세요.' };
+  let abs; try { abs = realpathSync(resolve(expandHome(t, FILES_HOME))); if (!statSync(abs).isDirectory()) return { text: t, ok: false, error: '폴더가 아닙니다.' }; }
+  catch (e) { return noPerm(e) ? { text: t, ok: false, denied: true, error: FILES_DENIED } : { text: t, ok: false, missing: true, error: '이 맥에서 폴더를 찾지 못했습니다.' }; }
+  const bad = rootProblem(abs, FILES_HOME, [real(ONTO_DIR)]); if (bad) return { text: t, ok: false, error: bad };
+  return { text: t, ok: true, root: abs };
+}
+// 넘겨받은 폴더들. 다른 폴더의 아래에 든 폴더는 한 번만 읽게 뺀다
+function openRoots(list) {
+  const out = [];
+  for (const x of (Array.isArray(list) ? list : []).slice(0, ROOT_MAX)) { const r = openRoot(x);
+    if (r.ok && out.some(o => o.ok && (o.root === r.root || under(r.root, o.root)))) out.push({ text: r.text, ok: false, error: '이미 넣은 폴더이거나 그 아래의 폴더입니다.' }); else out.push(r); }
+  return out;
+}
+// 폴더 하나를 훑는다. 심볼릭 링크로 걸린 폴더는 따라가지 않는다
+function walk(root, deny) {
+  const files = [], stack = [['', 0]]; let over = false;
+  while (stack.length && !over) {
+    const [rel, depth] = stack.pop(); let ents;
+    try { ents = readdirSync(rel ? join(root, rel) : root, { withFileTypes: true }); } catch (e) { if (!rel) throw e; continue; }
+    ents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of ents) {
+      if (!segOk(e.name)) continue; const r = rel ? rel + '/' + e.name : e.name, full = join(root, r);
+      if (e.isDirectory()) { if (depth < DEPTH_MAX && full !== deny && !under(full, deny)) stack.push([r, depth + 1]); continue; }
+      if (!isDocName(e.name) || !relOk(r)) continue;
+      let st;
+      try { if (e.isSymbolicLink()) { const to = realpathSync(full); if (!under(to, root) || !relOk(to.slice(root.length + 1))) continue; st = statSync(to); } else if (e.isFile()) st = lstatSync(full); else continue; } catch { continue; }
+      if (!st.isFile()) continue;
+      if (files.length >= FILES_MAX) { over = true; break; }
+      files.push({ rel: r, size: st.size, mt: Math.round(st.mtimeMs) });
+    }
+  }
+  return { files, over };
+}
+async function filesList(job) {
+  const deny = real(ONTO_DIR), roots = openRoots(job.roots).map(r => {
+    if (!r.ok) return r;
+    try { const w = walk(r.root, deny); return { text: r.text, ok: true, root: r.root, n: w.files.length, over: w.over, ...(job.count === true ? {} : { files: w.files }) }; }
+    catch (e) { return noPerm(e) ? { text: r.text, ok: false, denied: true, error: FILES_DENIED } : { text: r.text, ok: false, error: '폴더를 읽지 못했습니다.' }; }
+  });
+  return { ok: true, roots };
+}
+// 묶음 파일(docx 따위) 안에서 글자가 든 파일만 푼다
+const unzip = async (buf, want) => { const read = readerOf(buf), list = (await zipIndex(buf.length, read)).filter(e => want(e.name) && e.usize <= ZIP_PART_MAX).slice(0, 300), out = []; let sum = 0;
+  for (const e of list) { sum += e.usize; if (sum > ZIP_PART_MAX * 2) break; out.push({ name: e.name, data: await zipData(e, read) }); } return out; };
+// 넘겨받은 문서의 실제 경로. 설정의 폴더 아래가 아니거나 허용하지 않는 이름이면 null
+function fileAt(roots, root, rel) {
+  if (typeof root !== 'string' || !roots.some(r => r.ok && r.root === root) || !relOk(rel) || !isDocName(rel.slice(rel.lastIndexOf('/') + 1))) return null;
+  const to = realpathSync(join(root, rel)); // 없으면 여기서 던진다
+  return under(to, root) && relOk(to.slice(root.length + 1)) && isDocName(to.slice(to.lastIndexOf('/') + 1)) ? to : null;
+}
+async function filesText(job) {
+  const roots = openRoots(job.roots), cap = Math.max(200, Math.min(TEXT_CAP, Math.round(Number(job.cap)) || TEXT_CAP)), items = [], list = (Array.isArray(job.items) ? job.items : []).slice(0, BATCH_MAX); let sum = 0;
+  for (const it of list) {
+    const base = { root: String(it?.root ?? ''), rel: String(it?.rel ?? '') };
+    if (sum > BATCH_CHARS) { items.push({ ...base, ok: false, later: true }); continue; }
+    try {
+      const to = fileAt(roots, it?.root, it?.rel); if (!to) { items.push({ ...base, ok: false, error: '읽을 수 없는 경로입니다.' }); continue; }
+      const st = statSync(to), ext = extOf(to); if (!st.isFile()) { items.push({ ...base, ok: false, missing: true }); continue; }
+      const meta = { size: st.size, mt: Math.round(st.mtimeMs) };
+      if (!sizeOk(ext, st.size)) { items.push({ ...base, ok: true, ...meta, text: '', why: NAME_ONLY.includes(ext) ? 'name' : 'big' }); continue; }
+      const t = await docText(ext, new Uint8Array(readFileSync(to)), unzip, cap); sum += t.text.length;
+      items.push({ ...base, ok: true, ...meta, text: t.text, ...(t.cut ? { cut: true } : {}), ...(t.hrefs ? { hrefs: t.hrefs.slice(0, 100) } : {}), ...(t.why ? { why: t.why } : {}) });
+    } catch (e) { items.push({ ...base, ok: false, ...(noPerm(e) ? { denied: true } : e?.code === 'ENOENT' ? { missing: true } : { error: '파일을 읽지 못했습니다.' }) }); }
+  }
+  return { ok: true, items };
+}
+// 파인더에서 보기: 설정의 폴더 아래에 있는 문서만. 명령은 셸을 거치지 않고 경로 하나만 넘긴다
+async function filesReveal(job) {
+  let to; try { to = fileAt(openRoots(job.roots), job.root, job.rel); } catch (e) { return noPerm(e) ? { ok: false, denied: true, text: FILES_DENIED } : { ok: false, missing: true, text: '파일을 찾지 못했습니다. 옮겼거나 지운 파일일 수 있습니다.' }; }
+  if (!to) return { ok: false, text: '설정에 넣은 폴더 아래의 문서만 파인더에서 볼 수 있습니다.' };
+  const r = await new Promise(res => { const c = spawn(OPEN_CMD, ['-R', to], { stdio: 'ignore' }); c.on('error', () => res(false)); c.on('close', code => res(code === 0)); });
+  return r ? { ok: true } : { ok: false, text: '파인더를 열지 못했습니다.' };
+}
+// 온톨로지를 파일로: 정해진 폴더에 정해진 이름의 두 파일만 쓴다. 다 쓴 뒤 이름을 바꿔 반쯤 쓴 파일이 남지 않게 한다
+async function filesExport(job) {
+  const files = (Array.isArray(job.files) ? job.files : []).filter(f => EXPORT_FILES.includes(f?.name) && typeof f.text === 'string' && f.text.length <= EXPORT_MAX);
+  if (!files.length || new Set(files.map(f => f.name)).size !== files.length) return { ok: false, text: '내보낼 파일의 모양이 맞지 않습니다.' };
+  try { mkdirSync(ONTO_DIR, { recursive: true }); const out = [];
+    for (const f of files) { const tmp = join(ONTO_DIR, '.' + f.name + '.tmp'); writeFileSync(tmp, f.text); renameSync(tmp, join(ONTO_DIR, f.name)); out.push({ name: f.name, bytes: Buffer.byteLength(f.text) }); }
+    return { ok: true, dir: ONTO_DIR, files: out };
+  } catch (e) { return { ok: false, ...(noPerm(e) ? { denied: true, text: FILES_DENIED } : { text: '온톨로지 파일을 쓰지 못했습니다. ' + String(e?.message || e).slice(0, 120) }) }; }
 }
 
 // 한 번에 하나씩 처리한다
@@ -353,19 +473,27 @@ http.createServer((req, res) => {
   // 다리를 부르는 것은 결 서버뿐이다. 브라우저의 화면이 보낸 요청(출처가 붙는다)과 다른 이름의 주소로 온 요청은 비밀번호를 보기 전에 거른다
   if (req.headers.origin || req.headers['sec-fetch-site'] || !['127.0.0.1', 'localhost', '[::1]'].includes(String(req.headers.host || '').toLowerCase().replace(/:\d+$/, ''))) return send(403, { error: '결 서버가 보낸 요청만 받습니다' });
   if ((req.headers.authorization || '') !== 'Bearer ' + TOKEN) return send(401, { error: '비밀번호가 맞지 않습니다' });
-  if (req.method !== 'POST' || !['/run', '/quiz', '/dinner', '/json', '/agenda', '/calendar/create', '/photos/day', '/photos/file', '/sms/list', '/sms/senders', '/notes/folders', '/notes/list'].includes(req.url)) return send(404, { error: '없는 주소입니다' });
+  if (req.method !== 'POST' || !['/run', '/quiz', '/dinner', '/json', '/agenda', '/calendar/create', '/photos/day', '/photos/file', '/sms/list', '/sms/senders', '/notes/folders', '/notes/list', '/remind/put', '/remind/del', '/files/list', '/files/text', '/files/reveal', '/files/export'].includes(req.url)) return send(404, { error: '없는 주소입니다' });
   let body = '';
-  req.on('data', d => { body += d; if (body.length > 300000) req.destroy(); });
+  const bodyMax = req.url === '/files/export' ? EXPORT_MAX * 2 + 100000 : 300000; // 온톨로지 파일은 크다
+  req.on('data', d => { body += d; if (body.length > bodyMax) req.destroy(); });
   req.on('end', async () => {
     let job; try { job = JSON.parse(body); } catch { return send(400, { error: '요청을 읽지 못했습니다' }); }
     // 사진 앱: 클로드를 부르지 않으므로 줄을 세우지 않는다. 사진의 내용은 기록에 남기지 않고 장수만 적는다
     if (req.url === '/photos/day') { const out = await photoDay(job); console.log(`${stamp()} 사진 목록: ${out.ok ? out.list.length + '장' : out.text.slice(0, 40)}`); return send(200, out); }
     if (req.url === '/photos/file') { const out = await photoFile(job); if (out.code !== 200) return send(out.code, { error: out.text, ...(out.denied ? { denied: true } : {}) }); res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': out.buf.length, 'Cache-Control': 'no-store' }); return res.end(out.buf); }
     // 끌어오기: 클로드를 부르지 않으므로 줄을 세우지 않는다. 문자와 메모의 내용은 기록(로그)에 남기지 않고 건수만 적는다
+    if (req.url === '/remind/put') { const out = await remindPut(job); console.log(`${stamp()} 미리 알림: ${out.ok ? '넣음' : out.text.slice(0, 40)}`); return send(200, out); }
+    if (req.url === '/remind/del') { const out = await remindDel(job); console.log(`${stamp()} 미리 알림: ${out.ok ? '지움' : out.text.slice(0, 40)}`); return send(200, out); }
     if (req.url === '/sms/list') { const out = await smsList(job); console.log(`${stamp()} 카드 문자: ${out.ok ? out.list.length + '건 읽음' : out.text.slice(0, 40)}`); return send(200, out); }
     if (req.url === '/sms/senders') { const out = await smsSenders(); console.log(`${stamp()} 카드사로 보이는 번호: ${out.ok ? out.list.length + '개' : out.text.slice(0, 40)}`); return send(200, out); }
     if (req.url === '/notes/folders') { const out = await noteFolders(); console.log(`${stamp()} 메모 앱 폴더: ${out.ok ? out.folders.length + '개' : out.text.slice(0, 40)}`); return send(200, out); }
     if (req.url === '/notes/list') { const out = await noteList(job); console.log(`${stamp()} 메모 앱: ${out.ok ? (out.none ? '폴더 없음' : out.list.length + '건 읽음') : out.text.slice(0, 40)}`); return send(200, out); }
+    // 폴더의 문서: 클로드를 부르지 않으므로 줄을 세우지 않는다. 문서의 이름과 내용은 기록(로그)에 남기지 않고 건수만 적는다
+    if (req.url === '/files/list') { const out = await filesList(job); console.log(`${stamp()} 문서 폴더: ${out.roots.map(r => r.ok ? r.n + '건' : '읽지 못함').join(', ') || '폴더 없음'}`); return send(200, out); }
+    if (req.url === '/files/text') { const out = await filesText(job); console.log(`${stamp()} 문서 글자: ${out.items.filter(x => x.ok).length}건 읽음`); return send(200, out); }
+    if (req.url === '/files/reveal') { const out = await filesReveal(job); console.log(`${stamp()} 파인더에서 보기: ${out.ok ? '열었습니다' : '열지 못했습니다'}`); return send(200, out); }
+    if (req.url === '/files/export') { const out = await filesExport(job); console.log(`${stamp()} 온톨로지 파일: ${out.ok ? out.files.length + '개 씀' : String(out.text).slice(0, 40)}`); return send(200, out); }
     if (req.url === '/quiz') { console.log(`${stamp()} 오늘의 문제를 만듭니다`); const out = await queue(() => makeQuiz(Array.isArray(job.recent) ? job.recent.map(String) : [], typeof job.level === 'string' ? job.level : undefined, Array.isArray(job.types) && job.types.length ? job.types.map(String) : undefined)); console.log(`${stamp()} ${out.ok ? '문제: ' + out.quiz.제목 + ' (' + out.quiz.검산.slice(0, 30) + ')' : '실패: ' + out.text}`); return send(200, out); }
     if (req.url === '/json') { console.log(`${stamp()} 글을 읽고 해석합니다`); const out = await queue(() => askJson(String(job.prompt || '').slice(0, 120000))); console.log(`${stamp()} ${out.ok ? '해석 끝' : '실패: ' + out.text}`); return send(200, out); }
     if (req.url === '/agenda') { console.log(`${stamp()} 달력에서 오늘 일정을 가져옵니다`); const out = await queue(() => runAgenda(String(job.prompt || '').slice(0, 4000))); console.log(`${stamp()} ${out.ok ? '일정 ' + (Array.isArray(out.json?.일정) ? out.json.일정.length : 0) + '건' : '실패: ' + out.text} (읽기 도구 ${(out.used || []).length}개 허락)`); return send(200, out); }

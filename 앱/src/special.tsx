@@ -1,6 +1,7 @@
 // 집안일과 가계부는 계산 규칙이 따로 있어 전용 보기를 둔다. 기록 자체는 다른 종류와 같은 구조다.
 import { useMemo, useRef, useState } from 'react';
-import { CATS, fmt, inBudget, NOB, NOB_OFF, parseD, Rec, today, wday, won } from './model';
+import { CATS, fmt, inBudget, NOB, NOB_OFF, parseD, Rec, today, toReview, uncat, wday, won } from './model';
+import { SpendReview } from './ReviewViews';
 import { addDays, advance, AdvanceMode, stackCount } from './chores';
 import { guessCat } from './capture';
 import { plainText } from './md';
@@ -107,11 +108,12 @@ export function Ledger({ recs }: { recs: Rec[] }) {
       <Select label="분류" value={catPick} none="자동 분류" options={catList} onChange={v => setCatPick(v || '')} /><button className="btn p" onClick={add}>추가</button></div>
     <div className="btns lmore"><button className="btn sm q" aria-expanded={card} onClick={() => setCard(!card)}>카드 내역 가져오기</button><SmsLine /></div>
     {card ? <CardImport onClose={() => setCard(false)} /> : null}
+    <SpendReview start={false} limit={8} />
     <FixedBox ym={ym} fm={fm} />
     {!M.length ? <Empty title={`${mn} 내역이 없습니다`} action="내역 입력" icon="plus" onAction={() => tRef.current?.focus()}>위 칸에 내용과 금액을 입력하고 추가를 눌러 주세요. 빠른 입력에 "점심 9,000원"처럼 적어도 됩니다.</Empty> : <div className="lgrid">
       <section><div className="sec-t">분류별 지출</div>{cats.length ? cats.map(([c, v]) => <button key={c} className="lbar dk" aria-label={`${c} ${won(v)}, 내역 보기`} onClick={e => openDrill(drill(`${c} ${mn} 지출`, [{ key: 'cat', op: 'is', value: c }, ...IN]), e)}><span>{c}</span><div><i style={{ width: Math.max(2, v / cats[0][1] * 100) + '%' }} /></div><b>{won(v)}</b><small>{spent ? Math.round(v / spent * 100) : 0}%</small></button>) : <p className="cnote">지출이 없습니다.</p>}
         {goal && Object.keys(goal.cats).length ? <p className="cnote goal">{mn} 목표: {Object.entries(goal.cats).map(([c, g]) => { const now = cats.find(x => x[0] === c)?.[1] || 0; return `${c} ${won(g)}${now > g ? `(${won(now - g)} 초과)` : ''}`; }).join(', ')}</p> : null}</section>
       <section><div className="sec-t">날짜별</div>{days.map(([d, list]) => <div key={d} className="lday"><div className="lh"><b><em>{+d.slice(8)}</em>{wday(d)}요일</b><button className="dk" aria-label={`${fmt(d)} 지출 합계, 내역 보기`} onClick={e => openDrill(drill(`${fmt(d)} ${wday(d)}요일 지출`, IN, d, d), e)}>{won(list.filter(inBudget).reduce((s, r) => s + (Number(r.props.amount) || 0), 0))}</button></div>
-        {list.map(r => <button key={r.id} className="lrow" onClick={() => openRec(r.id)}><span className="st">{r.props.cat || '기타'}</span><span className="lt">{r.title}{r.props[NOB] && r.props.flow !== '수입' ? <i className="nob">예산 제외</i> : null}</span><b {...(r.props.flow === '수입' ? { 'data-in': '' } : {})}>{r.props.flow === '수입' ? '+' : ''}{money(Number(r.props.amount) || 0)}</b></button>)}</div>)}</section></div>}
+        {list.map(r => <button key={r.id} className="lrow" onClick={() => openRec(r.id)}><span className="st" {...(toReview(r) ? { 'data-q': '' } : {})}>{uncat(r) ? '미분류' : r.props.cat || '기타'}{toReview(r) && !uncat(r) ? ' ?' : ''}</span><span className="lt">{r.title}{r.props.sms ? <i className="nob">문자</i> : r.props.imp ? <i className="nob">카드 내역</i> : null}{r.props[NOB] && r.props.flow !== '수입' ? <i className="nob">예산 제외</i> : null}</span><b {...(r.props.flow === '수입' ? { 'data-in': '' } : {})}>{r.props.flow === '수입' ? '+' : ''}{money(Number(r.props.amount) || 0)}</b></button>)}</div>)}</section></div>}
   </>;
 }
