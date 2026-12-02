@@ -14,6 +14,7 @@ import { projectView } from './workday';
 import { prefsOf } from './prefs';
 import { shownIn } from './start';
 import { recall, remember } from './device';
+import { WorldMap } from './WorldViews';
 import type { DrillSpec } from './drill';
 import { Empty, go, Ico, kindHue, openDrill, openRec, Seg, setUI } from './ui';
 import { Method, Select } from './inputs';
@@ -180,6 +181,8 @@ const lineOpen = (l: OLine, ev: { currentTarget: Element }) => l.edges.length ==
 
 export function OntologyPage() {
   const v = useV(), [tb, setTb0] = useState(() => recall<boolean>('onto-sub', true)), setTb = (x: boolean) => { remember('onto-sub', x); setTb0(x); };
+  // 보기(2026-12-03): 실체(사람, 조직, 일, 장소, 자료가 점. world.ts)가 처음이고, 종류끼리의 관계를 그린 예전 그림은 구조로 남겼다
+  const [mode, setMode0] = useState<'world' | 'kind'>(() => recall<'world' | 'kind'>('onto-mode', 'world') === 'kind' ? 'kind' : 'world'), setMode = (x: 'world' | 'kind') => { remember('onto-mode', x); setMode0(x); };
   const isSubK = (id: string) => !!S.kinds.get(id)?.sub, anySub = useMemo(() => relationsNow().edges.some(e => isSubK(e.from) || isSubK(e.to)), [v]);
   const d = useMemo(() => {
     // 클로드 요청은 그림과 표에서 뺀다(2026-12-03, 사용자 지적): 요청과 그 대상의 관계는 클로드에게 시킨 일의 기록일 뿐 기록 사이의 뜻 있는 관계가 아니고, 건수가 많아 그림의 가운데를 차지했다
@@ -193,15 +196,18 @@ export function OntologyPage() {
     return { nodes, lines: [...lines.values()], edges, iso, total: edges.reduce((s, e) => s + e.n, 0), types: new Set(edges.map(e => e.type)).size };
   }, [v, tb]);
   return <>
-    <div className="head"><div><h1><Method k="onto" title /></h1><div className="sub">종류 {d.nodes.filter(x => !x.pseudo).length}가지, 관계 {d.types}가지, 이어진 건수 {d.total.toLocaleString('ko-KR')}건</div></div></div>
+    <div className="head"><div><h1><Method k="onto" title /></h1><div className="sub">{mode === 'world' ? '기록에 사람, 조직, 일, 장소, 자료가 어떻게 함께 나오는지 확인합니다' : `종류 ${d.nodes.filter(x => !x.pseudo).length}가지, 관계 ${d.types}가지, 이어진 건수 ${d.total.toLocaleString('ko-KR')}건`}</div></div>
+      <Seg value={mode} label="온톨로지 보기" options={[['world', '실체'], ['kind', '구조']]} onChange={setMode} /></div>
     <div className="body">
       <SugBulk />
+      {mode === 'world' ? <WorldMap /> : <>
       {anySub ? <div className="chips onto-f"><button className="chip" aria-pressed={tb} onClick={() => setTb(!tb)}><Ico k="table" />기록 안의 표</button><span className="note-ex">점선 네모는 기록 안의 표입니다. 표의 줄과 그 줄이 속한 기록의 관계를 함께 보여 줍니다.</span></div> : null}
       {!d.edges.length ? <Empty title="관계가 있는 기록이 없습니다" action="빠른 입력" icon="plus" onAction={() => setUI({ cap: true })}>업무에 프로젝트를 지정하거나, 본문에 [[제목]]을 입력하거나, 일기에 만난 사람을 입력하면 기록 종류 사이의 관계를 여기에 점과 선으로 표시합니다.</Empty> : <>
         <OntoMap nodes={d.nodes} lines={d.lines} />
         <div className="onto-l" role="list">{d.edges.map(e => <button key={e.type + e.from + e.to} role="listitem" className="onto-r dk" aria-label={`${kname(e.from)}에서 ${kname(e.to)}, ${typeName(e)} ${e.n}건, 목록 보기`} onClick={ev => openDrill(edgeDrill(e), ev)}>
           <span className="onto-k">{kname(e.from)}<Ico k="next" />{kname(e.to)}</span><span className="onto-t">{typeName(e)}</span><b>{e.n.toLocaleString('ko-KR')}</b></button>)}</div>
         {d.iso.length ? <p className="cal-leg">관계가 없는 종류: {d.iso.join(', ')}</p> : null}
+      </>}
       </>}
     </div>
   </>;

@@ -501,7 +501,13 @@ const page = () => `<!doctype html><html><head><meta charset="utf-8"><meta name=
       }
       // 12. 관계: 온톨로지(종류가 점, 관계가 선, 누르면 목록), 사람과 장소(민준이 일기, 회의록, 여행, 할 일, 회신 대기에 함께 나온다), 기록 창의 관계 칸
       if (!name.includes('아이패드')) {
-        await nav('ontology'); const ot = await p.evaluate(() => ({ sub: document.querySelector('.head .sub')?.textContent || '', nodes: [...document.querySelectorAll('.on-n')].map(e => e.textContent), rows: document.querySelectorAll('.onto-r').length }));
+        // 온톨로지는 실체 보기로 처음 열린다(world.ts): 점이 그려지고, 많이 연결된 항목을 누르면 아래에 관련 기록이 나온다. 그다음 구조 보기로 바꿔 예전 그림을 본다
+        await nav('ontology'); await p.evaluate(() => { const b = [...document.querySelectorAll('.head button')].find(x => x.textContent.trim() === '실체'); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); }); await W(500);
+        const wm = await p.evaluate(() => ({ n: document.querySelectorAll('.wm .zc').length, e: document.querySelectorAll('.wm .ze').length, chips: document.querySelectorAll('.wm-n .chip').length })); if (wm.n < 10 || wm.e < 5 || !wm.chips) bad('온톨로지의 실체 보기에 점과 선이 모자랍니다 ' + JSON.stringify(wm)); await shot('온톨로지_실체');
+        await p.evaluate(() => document.querySelector('.wm-n .chip')?.click()); await W(400);
+        const wp = await p.evaluate(() => ({ rows: document.querySelectorAll('.wm-r .trow').length, head: document.querySelector('.wm-h b')?.textContent || '' })); if (!wp.rows || !wp.head) bad('실체 보기에서 점을 골라도 관련 기록이 나오지 않습니다 ' + JSON.stringify(wp));
+        await p.evaluate(() => [...document.querySelectorAll('.head button')].find(x => x.textContent.trim() === '구조')?.click()); await W(500);
+        const ot = await p.evaluate(() => ({ sub: document.querySelector('.head .sub')?.textContent || '', nodes: [...document.querySelectorAll('.on-n')].map(e => e.textContent), rows: document.querySelectorAll('.onto-r').length }));
         if (!ot.nodes.some(t => t.startsWith('업무')) || !ot.nodes.some(t => t.startsWith('사람')) || ot.rows < 10) bad('온톨로지의 점과 관계 목록이 모자랍니다 ' + JSON.stringify(ot)); await shot('온톨로지');
         await p.evaluate(() => [...document.querySelectorAll('.onto-r')].find(e => e.textContent.includes('프로젝트'))?.click()); await W(450);
         if (!/프로젝트/.test(await p.evaluate(() => document.querySelector('.drill .dr-h')?.textContent || ''))) bad('관계 목록을 눌러도 기록 목록이 열리지 않습니다'); await p.keyboard.press('Escape'); await W(250);
@@ -904,7 +910,7 @@ const page = () => `<!doctype html><html><head><meta charset="utf-8"><meta name=
         await nav('search'); await p.fill('#search-in', '스토너'); await W(500);
         const sr = await p.evaluate(() => [...document.querySelectorAll('.sr')].map(e => [e.querySelector('b')?.textContent, e.querySelector('.sr-tb')?.textContent || '']).find(x => x[0] === '2회 스토너'));
         if (!sr || sr[1] !== '독서 모임 자료의 회차별 자료') tbad('검색에서 줄의 자리가 보이지 않습니다 ' + JSON.stringify(sr));
-        await nav('ontology'); await W(600);
+        await nav('ontology'); await W(600); await p.evaluate(() => { const b = [...document.querySelectorAll('.head button')].find(x => x.textContent.trim() === '구조'); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); }); await W(500);
         const on = await p.evaluate(() => ({ sb: [...document.querySelectorAll('.on-n.sb')].map(e => e.textContent), r: [...document.querySelectorAll('.onto-r')].map(e => e.textContent).filter(t => t.startsWith('회차별 자료')) }));
         if (!on.sb.some(t => t.startsWith('회차별 자료')) || !on.r.some(t => /자료실속한 기록\d+/.test(t))) tbad('온톨로지에 표와 부모의 관계가 없습니다 ' + JSON.stringify(on));
         await click('.onto-f .chip', '기록 안의 표'); await W(300); if (await has('.on-n.sb')) tbad('온톨로지에서 기록 안의 표를 끄지 못합니다'); await click('.onto-f .chip', '기록 안의 표'); await W(300);

@@ -822,6 +822,13 @@ mark{background:color-mix(in oklab,var(--accent) 22%,transparent);color:inherit;
 .zleg{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:30px}
 .zleg .chip{display:inline-flex;align-items:center;gap:6px} .zleg .chip i{width:8px;height:8px;border-radius:50%;flex:none}
 .zleg .btn{margin-left:auto} .zleg .btn svg{width:15px;height:15px}
+/* 실체 지도(온톨로지 화면의 실체 보기, WorldViews.tsx): 점의 색은 유형마다(사람, 조직, 일, 장소, 자료), 아래에 고른 점의 관계와 얽힌 기록 */
+.wm .zc{stroke:var(--surface);stroke-width:2} .wm .zc.wm-place{fill-opacity:.55} .wm .ze{stroke-linecap:round}
+.wm-k{width:9px;height:9px;border-radius:50%;flex:none;display:inline-block} .wm-k-org{border-radius:3px} .wm-k-work{border-radius:2px;transform:rotate(45deg) scale(.86)} .wm-k-file{border-radius:1px;transform:scale(.8)} .wm-k-place{opacity:.6}
+.wm-p{display:flex;flex-direction:column;gap:12px;padding:16px 18px;border-radius:20px;background:var(--surface-2)}
+.wm-h{display:flex;align-items:center;gap:10px} .wm-h>div{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0} .wm-h b{font-weight:700;font-size:calc(16px*var(--fz));overflow-wrap:anywhere} .wm-h span{font-size:calc(12.5px*var(--fz));color:var(--ink-3)} .wm-h .wm-k{width:12px;height:12px}
+.wm-n{display:flex;flex-wrap:wrap;gap:6px} .wm-n .chip{display:inline-flex;align-items:center;gap:6px;background:var(--card)}
+.wm-r .trow{border-color:var(--line-2)} .wm-r .trow:first-child{padding-top:0}
 .zmap{position:relative;height:min(66vh,640px);min-height:320px;border-radius:20px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-2),var(--shadow-1);overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
 .zmap:active{cursor:grabbing}
 .zmap>svg{display:block;width:100%;height:100%}

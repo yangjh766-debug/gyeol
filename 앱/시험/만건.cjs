@@ -59,6 +59,10 @@ const { chromium } = require('playwright-core');
   // 관계 색인: 1만 건이 속성(만든 사람)으로 묶음 여덟 개에, 기간(같은 날)으로 서로 이어진 상태에서 온톨로지와 기록 창의 관계 칸을 연다
   await p.evaluate(() => { location.hash = 'today'; }); await p.waitForTimeout(400);
   await time('관계: 온톨로지 화면 열기(1만 건으로 관계 색인 만들기 포함)', () => { location.hash = 'ontology'; }); await p.waitForTimeout(300);
+  // 온톨로지는 실체 보기로 처음 열린다(world.ts). 그 화면이 뜨는지 본 뒤 구조 보기로 바꿔 예전처럼 종류 점과 관계 줄을 센다
+  const world = await p.evaluate(() => [!!document.querySelector('.wm, .empty'), document.querySelectorAll('.wm .zc').length]); console.log('온톨로지 실체 보기: 화면', world[0] ? '뜸' : '안 뜸', '점', world[1]);
+  if (!world[0]) { console.error('온톨로지의 실체 보기가 뜨지 않았습니다'); process.exitCode = 1; }
+  await time('관계: 온톨로지를 구조 보기로 바꾸기', () => { [...document.querySelectorAll('.head button')].find(b => b.textContent.trim() === '구조')?.click(); }); await p.waitForTimeout(300);
   const onto = await p.evaluate(() => [document.querySelector('.head .sub')?.textContent, document.querySelectorAll('.on-n').length, document.querySelectorAll('.onto-r').length]); console.log('온톨로지:', onto.join(', '));
   if (!onto[1]) { console.error('온톨로지에 점이 없습니다'); process.exitCode = 1; }
   await p.evaluate(() => { location.hash = 'k/stressg'; }); await p.waitForTimeout(500);
