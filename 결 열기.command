@@ -2,10 +2,14 @@
 # 결 앱을 이 맥에서 연다. 더블클릭하면 터미널이 열리고 브라우저에 앱이 뜬다.
 # 이 창을 닫으면 서버가 꺼진다. 기록은 앱 폴더의 .data 안과 브라우저에 남는다.
 cd "$(dirname "$0")/앱" || { echo "앱 폴더를 찾지 못했습니다."; exit 1; }
-# Claude Code는 설치 방법에 따라 ~/.local/bin, /opt/homebrew/bin, /usr/local/bin 가운데 한 곳에 놓인다
-export PATH="$HOME/.local/node/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
-if lsof -nP -iTCP:8787 -sTCP:LISTEN >/dev/null 2>&1; then echo "결 앱이 이미 켜져 있습니다. 브라우저를 엽니다."; open "http://127.0.0.1:8787"; exit 0; fi
-[ -d node_modules ] || { echo "처음 여는 중이라 필요한 파일을 받습니다..."; npm install || exit 1; }
+# 8787을 쓰는 것이 결 앱인지 본다(결 서버는 /api/ping에 200이나 401로 답한다)
+is_gyeol() { local c; c="$(curl -s -o /dev/null -m 3 -w '%{http_code}' http://127.0.0.1:8787/api/ping 2>/dev/null)"; [ "$c" = 200 ] || [ "$c" = 401 ]; }
+if lsof -nP -iTCP:8787 -sTCP:LISTEN >/dev/null 2>&1; then
+  if is_gyeol; then echo "결 앱이 이미 켜져 있습니다. 브라우저를 엽니다."; open "http://127.0.0.1:8787"; exit 0; fi
+  echo "다른 프로그램이 8787번 포트를 쓰고 있어 결 앱을 켤 수 없습니다. 그 프로그램을 끈 뒤 다시 실행해 주세요."; exit 1
+fi
+# Node.js 확인과 필요한 파일 받기. 안 되면 할 일을 알려 주고 멈춘다
+. 도구/준비.sh || { echo; echo "위 안내대로 한 뒤 이 파일을 다시 더블클릭해 주세요. (이 창은 닫아도 됩니다)"; exit 1; }
 echo "화면을 준비합니다..."
 npx vite build >/dev/null || { echo "화면을 만들지 못했습니다."; exit 1; }
 node 도구/실행본.mjs >/dev/null || { echo "실행에 쓸 사본을 만들지 못했습니다."; exit 1; }

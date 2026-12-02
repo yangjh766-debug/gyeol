@@ -452,7 +452,9 @@ export async function applyRemote(changes: { type: DocType; id: string; doc: any
 export interface Toast { msg: string; undo: boolean; id: number }
 let toast: Toast | null = null, toastTimer: any;
 const tsubs = new Set<() => void>();
-export function showToast(msg: string, canUndo = false) { if (pendingNote) { msg = `${msg.replace(/[.\s]+$/, '')}. ${pendingNote.replace(/^.*?: /, '')}`; pendingNote = null; canUndo = true; } toast = { msg, undo: canUndo, id: Date.now() }; tsubs.forEach(f => f()); clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast = null; tsubs.forEach(f => f()); }, 4500); }
+// 클로드 다리가 꺼져 있다는 안내(서버의 여러 곳에서 온다)에는 어디서 확인하는지 덧붙인다. 처음 받은 사람은 Claude Code를 설치하지 않아 이 안내를 만난다
+export const bridgeHint = (msg: string): string => /클로드 다리가 꺼져/.test(msg) && !/클로드 연결/.test(msg) ? `${msg.replace(/[.\s]+$/, '')}. 설정의 자료에 있는 「클로드 연결」에서 상태를 확인할 수 있습니다.` : msg;
+export function showToast(msg: string, canUndo = false) { msg = bridgeHint(msg); if (pendingNote) { msg = `${msg.replace(/[.\s]+$/, '')}. ${pendingNote.replace(/^.*?: /, '')}`; pendingNote = null; canUndo = true; } toast = { msg, undo: canUndo, id: Date.now() }; tsubs.forEach(f => f()); clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast = null; tsubs.forEach(f => f()); }, 4500); }
 export const hideToast = () => { toast = null; tsubs.forEach(f => f()); };
 export const useToast = () => useSyncExternalStore(f => { tsubs.add(f); return () => { tsubs.delete(f); }; }, () => toast);
 

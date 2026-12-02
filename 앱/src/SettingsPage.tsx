@@ -26,6 +26,8 @@ import { readBackupZip } from './restore';
 import { ZipEntry, zipData, ZipWriter } from './zip';
 import { NotesSettings, RemindSettings, settingsJump, SmsSettings, SpendRules } from './PullViews';
 import { ClaudeLink } from './ClaudeLink';
+import pkg from '../package.json';
+const APP_VERSION: string = pkg.version;
 import { DocsSettings } from './DocViews';
 import { SweepSettings } from './SweepViews';
 
@@ -134,7 +136,7 @@ function Auto() {
   const toggle = <T,>(list: T[], v: T) => list.includes(v) ? list.filter(x => x !== v) : [...list, v];
   const head = (k: string, name: string, desc: string) => <div className="shead"><div><h2>{name}</h2><p>{desc}</p></div><Sw on={on(k)} label={name} onChange={v => setOn(k, v)} /></div>;
   return <>
-    <section><p>맥에서 결 앱과 클로드 다리가 켜져 있을 때 정해진 시각 이후에 자동으로 실행됩니다. 다리는 10분마다 할 일이 있는지 확인합니다.{SAMPLE ? ' 샘플에서는 설정만 바꿔 볼 수 있으며, 실행되지는 않습니다.' : ''}</p></section>
+    <section><p>맥에서 결 앱과 클로드 다리가 켜져 있을 때 정해진 시각 이후에 자동으로 실행됩니다. 다리는 10분마다 할 일이 있는지 확인합니다. 클로드를 부르는 일은 이 맥의 Claude Code 구독 사용량을 씁니다. 쓸 것만 켜 두세요.{SAMPLE ? ' 샘플에서는 설정만 바꿔 볼 수 있으며, 실행되지는 않습니다.' : ''}</p></section>
     <section>{head('quiz', '하루 한 문제', '오늘의 문제가 없으면 문제를 하나 만듭니다.')}
       <Row name="실행 시각"><Hour label="하루 한 문제 실행 시각" value={p.times.quiz} onChange={h => setTime('quiz', h)} /></Row>
       <Row name="난이도"><Seg value={p.quiz.level} label="난이도" options={QUIZ_LEVELS.map(l => [l, l] as [string, string])} onChange={v => setQuiz({ level: v })} /></Row>
@@ -287,7 +289,7 @@ export function Settings() {
   const [, force] = useState(0), [busy, setBusy] = useState(''), n = allRecs().length;
   if (settingsJump.tab) { tab = settingsJump.tab; settingsJump.tab = ''; } // 가계부 화면의 「설정의 가계부에서 켜기」처럼 다른 화면이 고른 묶음으로 연다
   const run = async (label: string, f: () => Promise<string>) => { setBusy(label); try { showToast(await f()); } catch (e: any) { showToast('완료하지 못했습니다: ' + (e?.message || e)); } setBusy(''); };
-  return <><div className="head hfit" style={{ '--fit': '760px' } as any}><div><h1>설정</h1><div className="sub">기록 {n.toLocaleString('ko-KR')}건</div></div>
+  return <><div className="head hfit" style={{ '--fit': '760px' } as any}><div><h1>설정</h1><div className="sub">기록 {n.toLocaleString('ko-KR')}건, 결 {APP_VERSION}</div></div>
     <div className="tools"><Seg value={tab} label="설정 모음" options={TABS} onChange={v => { tab = v; force(x => x + 1); document.getElementById('main')?.scrollTo(0, 0); }} /></div></div>
     <div className="body set" data-space={UI.space}>
       {tab === 'look' ? <Look /> : tab === 'rec' ? <Records run={run} /> : tab === 'auto' ? <Auto /> : tab === 'money' ? <Money /> : <Data run={run} busy={busy} />}

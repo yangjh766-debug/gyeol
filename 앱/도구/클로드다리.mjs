@@ -97,7 +97,7 @@ async function runClaude(job, again = false) {
       // 허락한 것 말고 다른 연결 도구가 하나라도 보이면(도구 목록을 받은 뒤에 새 연결이 생긴 경우) 일을 시작하기 전에 멈춘다
       if (open && !visible && out.includes('"subtype":"init"')) { for (const line of out.split('\n')) { try { const j = JSON.parse(line); if (j.type === 'system' && j.subtype === 'init') { visible = (j.tools || []).filter(t => String(t).startsWith('mcp__') && !String(t).startsWith('mcp__jachwi__')); const bad = [...visible.filter(t => !conn.allow.includes(t)), ...(j.tools || []).filter(t => !String(t).startsWith('mcp__'))]; if (bad.length) { stray = bad; child.kill('SIGTERM'); } } } catch { /* 아직 다 오지 않은 줄 */ } } } });
     child.stderr.on('data', d => { err += d; });
-    child.on('error', e => { clearTimeout(timer); resolve({ ok: false, text: 'Claude Code를 실행하지 못했습니다. 이 맥에 Claude Code가 깔려 있고 로그인되어 있는지 확인해 주세요. (' + e.message + ')' }); });
+    child.on('error', e => { clearTimeout(timer); resolve({ ok: false, text: 'Claude Code를 실행하지 못했습니다. 설정의 자료에 있는 「클로드 연결」에서 설치와 로그인 상태를 확인해 주세요. (' + e.message + ')' }); });
     child.on('close', code => {
       clearTimeout(timer);
       if (stray) return resolve({ stray });
@@ -131,7 +131,7 @@ async function runAgenda(prompt, again = false) {
     child.stdout.on('data', d => { out += d;
       if (!visible && out.includes('"subtype":"init"')) for (const line of out.split('\n')) { try { const j = JSON.parse(line); if (j.type === 'system' && j.subtype === 'init') { visible = (j.tools || []).map(String); const bad = strays(visible, allow); if (bad.length) { stray = bad; child.kill('SIGTERM'); } } } catch { /* 아직 다 오지 않은 줄 */ } } });
     child.stderr.on('data', d => { err += d; });
-    child.on('error', e => { clearTimeout(timer); resolve({ ok: false, text: 'Claude Code를 실행하지 못했습니다. 이 맥에 Claude Code가 깔려 있고 로그인되어 있는지 확인해 주세요. (' + e.message + ')' }); });
+    child.on('error', e => { clearTimeout(timer); resolve({ ok: false, text: 'Claude Code를 실행하지 못했습니다. 설정의 자료에 있는 「클로드 연결」에서 설치와 로그인 상태를 확인해 주세요. (' + e.message + ')' }); });
     child.on('close', code => { clearTimeout(timer); if (stray) return resolve({ stray });
       const lines = out.split('\n').map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean), j = lines.filter(x => x.type === 'result').pop(), data = j && !j.is_error ? firstJson(String(j.result || '')) : null;
       // called: 실제로 부른 도구. 일정 목록 도구를 부르지 않고 낸 답은 믿지 않는다(달력을 읽지 않고 빈 목록을 지어낸 경우)
@@ -162,7 +162,7 @@ async function runCreate(event, again = false) {
     child.stdout.on('data', d => { out += d;
       if (!visible && out.includes('"subtype":"init"')) for (const line of out.split('\n')) { try { const j = JSON.parse(line); if (j.type === 'system' && j.subtype === 'init') { visible = (j.tools || []).map(String); const bad = strays(visible, allow); if (bad.length) { stray = bad; child.kill('SIGTERM'); } } } catch { /* 아직 다 오지 않은 줄 */ } } });
     child.stderr.on('data', d => { err += d; });
-    child.on('error', e => { clearTimeout(timer); resolve({ ok: false, text: 'Claude Code를 실행하지 못했습니다. 이 맥에 Claude Code가 깔려 있고 로그인되어 있는지 확인해 주세요. (' + e.message + ')' }); });
+    child.on('error', e => { clearTimeout(timer); resolve({ ok: false, text: 'Claude Code를 실행하지 못했습니다. 설정의 자료에 있는 「클로드 연결」에서 설치와 로그인 상태를 확인해 주세요. (' + e.message + ')' }); });
     child.on('close', code => { clearTimeout(timer); if (stray) return resolve({ stray });
       const lines = out.split('\n').map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean), j = lines.filter(x => x.type === 'result').pop(), data = j && !j.is_error ? firstJson(String(j.result || '')) : null;
       const calls = lines.filter(x => x.type === 'assistant').flatMap(x => (x.message?.content || []).filter(c => c.type === 'tool_use').map(c => String(c.name))), made = calls.filter(t => allow.includes(t)).length;

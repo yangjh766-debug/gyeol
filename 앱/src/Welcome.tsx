@@ -8,13 +8,18 @@ import { S, saveSettings, showToast } from './store';
 import { Ico, SAMPLE, setUI, UI, useDragClose, useUI } from './ui';
 
 const ALL = BUNDLES.flatMap(b => b.kinds);
+// 클로드를 부르는 자동화: 하루 한 문제, 핵심 3가지 제안, 오늘 저녁, 일기 초안, 주간 돌아보기
+export const AUTO_OFF: Record<string, boolean> = { quiz: false, focus: false, dinner: false, diary: false, review: false };
 const same = (a: string[], b: string[]) => a.length === b.length && a.every(x => b.includes(x));
 // 고른 묶음을 설정에 적고 창을 닫는다. picks가 null이면 전부 켠다
 function apply(picks: string[] | null, msg: string) {
   const p = prefsOf(S.settings);
   // 일정은 할 일을 따라 보이므로(prefs.ts의 MENU_FOLLOW) 고른 것은 nav.shown에도 적어 따로 켠다
   const ev = !picks || picks.includes('event'), shown = ev ? [...new Set([...p.shown, 'event'])] : p.shown.filter(x => x !== 'event');
-  saveSettings({ nav: { ...(S.settings.nav || {}), order: p.order, shown, hidden: picks ? hiddenFor(picks, p.hidden) : p.hidden.filter(k => !ALL.includes(k)) }, started: S.settings.started || Date.now() });
+  // 새로 시작하는 사람은 클로드를 부르는 자동화를 꺼 둔 채로 시작한다(2026-12-02). 켜 두면 받은 사람의 구독 사용량을 묻지 않고 쓰게 된다. 설정의 자동화에서 켠다.
+  // 이미 쓰던 사람(시작한 표시가 있거나 자동화를 손댄 적이 있다)의 값은 건드리지 않는다
+  const fresh = !S.settings.started && !S.settings.auto;
+  saveSettings({ nav: { ...(S.settings.nav || {}), order: p.order, shown, hidden: picks ? hiddenFor(picks, p.hidden) : p.hidden.filter(k => !ALL.includes(k)) }, started: S.settings.started || Date.now(), ...(fresh ? { auto: { ...AUTO_OFF } } : {}) });
   setUI({ welcome: null }, true); showToast(msg);
 }
 // 고르지 않고 닫기: 처음 열었을 때는 권하는 묶음만 켜고, 설정에서 다시 연 것이면 아무것도 바꾸지 않는다

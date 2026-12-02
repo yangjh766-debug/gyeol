@@ -179,9 +179,8 @@ final class 앱: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     func 서버켜기() {
         let 글 = """
         cd "$1" || exit 1
-        export PATH="$HOME/.local/node/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
         echo "== $(date '+%F %T') 결 서버를 켭니다"
-        [ -d node_modules ] || npm install || exit 1
+        . 도구/준비.sh || exit 1
         npx vite build >/dev/null || { echo "화면을 만들지 못했습니다"; exit 1; }
         node 도구/실행본.mjs >/dev/null || { echo "실행에 쓸 사본을 만들지 못했습니다"; exit 1; }
         if ! lsof -nP -iTCP:8790 -sTCP:LISTEN >/dev/null 2>&1; then node 도구/클로드다리.mjs & fi
@@ -246,7 +245,12 @@ final class 앱: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         }
     }
 
-    func 실패(_ 말: String) { 화면.loadHTMLString(안내쪽(말, "자세한 내용은 아래 파일에 있습니다.\n\(서버기록.path)\n\n⌘R을 누르면 다시 시도합니다."), baseURL: nil) }
+    // 켜지 못한 까닭은 서버 기록의 마지막 몇 줄에 있다(Node.js가 없다, 버전이 낮다, 파일을 받지 못했다). 처음 받은 사람이 파일을 열어 보지 않아도 되게 화면에 함께 보인다
+    func 실패(_ 말: String) {
+        let 줄 = ((try? String(contentsOf: 서버기록, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init).filter { !$0.hasPrefix("==") && !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        let 끝 = 줄.suffix(6).joined(separator: "\n")
+        화면.loadHTMLString(안내쪽(말, (끝.isEmpty ? "" : 끝 + "\n\n") + "전체 기록은 아래 파일에 있습니다.\n\(서버기록.path)\n\n⌘R을 누르면 다시 시도합니다."), baseURL: nil)
+    }
     func 열기() { 화면.load(URLRequest(url: URL(string: 주소)!)) }
 
     // ---------- 창과 끝내기 ----------

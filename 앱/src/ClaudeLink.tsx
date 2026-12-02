@@ -26,6 +26,7 @@ export function ClaudeLink({ copy }: { copy: (text: string, what: string) => voi
     <div className="trow"><div className="o"><b>연결 상태</b><small role="status" data-tone={v.tone}>{v.text}</small>{ready && st!.path ? <small>설치된 자리: {st!.path}</small> : null}</div>
       <div className="ctl"><button className="btn sm" disabled={!on || checking || busy} onClick={check}>{checking ? '확인 중' : '다시 확인'}</button><button className="btn sm p" disabled={!on || !ready || busy} onClick={tryIt}>{busy ? '테스트 중' : '연결 테스트'}</button></div></div>
     {busy ? <p className="note-ex" role="status">클로드에게 짧은 질문 하나를 보내고 답을 기다립니다. 30초쯤 걸릴 수 있습니다.</p> : null}
+    {v.step === 'done' ? <p className="note-ex">하루 한 문제, 일기 초안, 주간 돌아보기처럼 클로드가 알아서 하는 자동화는 이 맥의 Claude Code 구독 사용량을 씁니다. 설정의 자동화에서 무엇이 켜져 있는지 확인하고 쓸 것만 켜 두세요.</p> : null}
     {v.step !== 'done' ? <ol className="shc-steps cl-steps">{STEPS.map(([k, title, extra, desc], i) => <li key={k} {...(i === at ? { 'data-now': '' } : i < at ? { 'data-done': '' } : {})}><span className="shc-n">{i < at ? <Ico k="check" /> : i + 1}</span><div><b>{title}{i === at ? <i>지금 할 일</i> : null}</b><span>{desc}</span>{extra}</div></li>)}</ol> : null}
   </section>;
 }

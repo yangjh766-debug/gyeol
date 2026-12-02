@@ -4079,3 +4079,12 @@ describe('설정의 클로드 연결', () => {
     expect(linkView({ bridge: true, found: true }, { ok: true, text: '' }, true)).toMatchObject({ tone: 'ok', step: 'done' });
   });
 });
+
+describe('다리가 꺼졌다는 안내', () => {
+  it('설정의 클로드 연결을 덧붙이고, 다른 안내는 그대로 둔다', async () => {
+    const { bridgeHint } = await import('./store');
+    expect(bridgeHint('클로드 다리가 꺼져 있어 회의를 정리하지 못했습니다. 맥에서 결 앱을 켜면 사용할 수 있습니다.')).toBe('클로드 다리가 꺼져 있어 회의를 정리하지 못했습니다. 맥에서 결 앱을 켜면 사용할 수 있습니다. 설정의 자료에 있는 「클로드 연결」에서 상태를 확인할 수 있습니다.');
+    expect(bridgeHint('저장했습니다')).toBe('저장했습니다');
+    expect(bridgeHint('클로드 연결 프로그램(클로드 다리)이 꺼져 있어 테스트하지 못했습니다.')).toBe('클로드 연결 프로그램(클로드 다리)이 꺼져 있어 테스트하지 못했습니다.');
+  });
+});

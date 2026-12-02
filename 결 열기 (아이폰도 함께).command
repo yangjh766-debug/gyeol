@@ -2,9 +2,13 @@
 # 같은 와이파이에 있는 아이폰과 아이패드에서도 결 앱에 들어올 수 있게 연다.
 # 집 안 네트워크에 서버가 열리므로 반드시 비밀번호를 정한다. 비밀번호는 앱 폴더의 .dev.vars 파일에만 저장된다.
 cd "$(dirname "$0")/앱" || { echo "앱 폴더를 찾지 못했습니다."; exit 1; }
-# Claude Code는 설치 방법에 따라 ~/.local/bin, /opt/homebrew/bin, /usr/local/bin 가운데 한 곳에 놓인다
-export PATH="$HOME/.local/node/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
-if lsof -nP -iTCP:8787 -sTCP:LISTEN >/dev/null 2>&1; then echo "결 앱이 이미 켜져 있습니다. 먼저 켜 둔 창을 닫고 다시 실행해 주세요."; exit 1; fi
+# 8787을 쓰는 것이 결 앱인지 본다(결 서버는 /api/ping에 200이나 401로 답한다)
+is_gyeol() { local c; c="$(curl -s -o /dev/null -m 3 -w '%{http_code}' http://127.0.0.1:8787/api/ping 2>/dev/null)"; [ "$c" = 200 ] || [ "$c" = 401 ]; }
+if lsof -nP -iTCP:8787 -sTCP:LISTEN >/dev/null 2>&1; then
+  if is_gyeol; then echo "결 앱이 이미 켜져 있습니다. 먼저 켜 둔 창을 닫거나 결 맥 앱을 종료한 뒤 다시 실행해 주세요."; else echo "다른 프로그램이 8787번 포트를 쓰고 있어 결 앱을 켤 수 없습니다. 그 프로그램을 끈 뒤 다시 실행해 주세요."; fi
+  exit 1
+fi
+. 도구/준비.sh || { echo; echo "위 안내대로 한 뒤 이 파일을 다시 더블클릭해 주세요. (이 창은 닫아도 됩니다)"; exit 1; }
 if [ ! -f .dev.vars ]; then
   echo "아이폰에서 들어올 때 쓸 비밀번호를 정합니다. 여덟 글자 이상으로 적어 주세요."
   while true; do
@@ -15,7 +19,6 @@ if [ ! -f .dev.vars ]; then
   print -r -- "TOKEN=\"$pw\"" > .dev.vars; chmod 600 .dev.vars
   echo "비밀번호를 저장했습니다. 맥의 브라우저에서도 설정 화면에 같은 비밀번호를 한 번 넣어야 합니다."
 fi
-[ -d node_modules ] || { echo "처음 여는 중이라 필요한 파일을 받습니다..."; npm install || exit 1; }
 npx vite build >/dev/null || { echo "화면을 만들지 못했습니다."; exit 1; }
 node 도구/실행본.mjs >/dev/null || { echo "실행에 쓸 사본을 만들지 못했습니다."; exit 1; }
 ip=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null)
