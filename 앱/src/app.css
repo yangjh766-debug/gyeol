@@ -1354,6 +1354,20 @@ p.pim-msg{display:block}
 .kcard .nx.at-fb[data-on]{color:var(--accent);background:var(--accent-soft, var(--surface-2))}
 .at-c small .at-f{font-style:normal;color:var(--accent);font-weight:600}
 .pop.at-fp:not(.as-sheet){width:min(380px,calc(100vw - 16px))} .at-fp .pe-r .seg{justify-self:start} .at-fp .pe-r .tool{justify-self:start}
+.at-fp .gs .btns{flex-wrap:wrap}
+/* 모든 할 일의 한 일: 접는 표 */
+.at-d{margin-top:22px;max-width:980px}
+.at-dh{display:flex;align-items:center;gap:8px;padding:8px 12px 8px 8px;border-radius:12px;color:var(--ink-2);font-size:calc(14px*var(--fz))} .at-dh:hover{background:var(--surface-2)}
+.at-dh svg{width:16px;height:16px;transition:transform .2s var(--ease);transform:rotate(-90deg)} .at-dh[aria-expanded="true"] svg{transform:none}
+.at-dh b{font-weight:600;color:var(--ink)} .at-dh span{color:var(--ink-3);font-size:calc(12.5px*var(--fz))}
+.at-dt{width:100%;margin:8px 0 10px;border-collapse:collapse;font-size:calc(13.5px*var(--fz))}
+.at-dt thead th{white-space:nowrap;text-align:left;font-weight:500;font-size:calc(12px*var(--fz));color:var(--ink-3);padding:4px 10px 6px;border-bottom:1px solid var(--line)}
+.at-dt tr.g th{text-align:left;padding:14px 10px 5px;font-weight:600;font-size:calc(12.5px*var(--fz));color:var(--ink-2)} .at-dt tr.g th span{margin-left:8px;font-weight:400;color:var(--ink-3)}
+.at-dt td{padding:5px 10px;border-bottom:1px solid var(--line-2);vertical-align:middle}
+.at-dt td.t{width:72px;color:var(--ink-3);font-variant-numeric:tabular-nums;white-space:nowrap} .at-dt td.m{color:var(--ink-3);font-size:calc(12.5px*var(--fz))}
+.at-dt td.n>div{display:flex;align-items:center;gap:8px;min-width:0} .at-dt td.n button:last-child{min-width:0;text-align:left;color:var(--ink-3)} .at-dt td.n s{text-decoration-color:var(--ink-4, var(--ink-3))}
+.at-dt td.n button:last-child:hover{color:var(--ink)}
+@media (max-width:640px){.at-dt th:nth-child(4),.at-dt td.m{display:none} .at-dt td.t{width:48px} .at-dt th:nth-child(3),.at-dt td:nth-child(3){width:1%;white-space:nowrap} .at-dt td,.at-dt thead th,.at-dt tr.g th{padding-left:6px;padding-right:6px}}
 .pop.as-sheet.at-fp .gs .tt-pt b{display:block} .at-fp .pe-r{grid-template-columns:64px minmax(0,1fr)} .at-fp .seg button{padding:5px 12px}
 .qcell[data-over]{box-shadow:inset 0 0 0 2px var(--accent)}
 /* 확인할 지출(ReviewViews.tsx): 오늘 화면의 카드와 가계부 화면 */

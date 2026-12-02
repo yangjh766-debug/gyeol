@@ -1,7 +1,7 @@
 // 앱의 상태. 메모리의 사본이 원본 역할을 하고, 바뀔 때마다 기기 저장소에 적은 뒤 서버와 맞춘다.
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import * as db from './db';
-import { builtinKinds, josa, Kind, Prop, Rec, today, uid } from './model';
+import { builtinKinds, isDone, josa, Kind, Prop, Rec, today, uid } from './model';
 import { prefsOf } from './prefs';
 import { computeRollups, RollVal } from './rollup';
 import { moveProps } from './move';
@@ -252,9 +252,16 @@ export function addRec(kind: string, d: RecInput = {}, opts: { undo?: boolean } 
   if (opts.undo !== false) pushUndo(() => delRec(r.id, { undo: false }));
   bump(); return r;
 }
+// 완료한 때(숨은 값 doneAt, 2026-12-02): 할 일과 업무의 상태가 완료로 바뀌는 순간을 적고, 완료를 되돌리면 지운다. 모든 할 일의 「한 일」이 언제 끝냈는지 보이는 데 쓴다.
+// 클로드가 도구로 완료한 것처럼 이 값이 없는 기록은 마지막으로 고친 때를 쓴다(AllTodo.tsx의 doneTime)
+function stampDone(o: Rec, n: Rec): Rec {
+  if (n.kind !== 'todo' && n.kind !== 'wtask') return n;
+  const k = S.kinds.get(n.kind), was = isDone(k, o), now = isDone(k, n);
+  return was === now ? n : { ...n, props: { ...n.props, doneAt: now ? n.updatedAt : null } };
+}
 export function patchRec(id: string, d: RecInput, opts: { undo?: boolean } = {}) {
   const o = S.recs.get(id); if (!o) return;
-  const n: Rec = { ...o, ...(d.title !== undefined ? { title: d.title } : {}), ...(d.body !== undefined ? { body: d.body } : {}), ...(d.photos ? { photos: d.photos } : {}), props: d.props ? { ...o.props, ...d.props } : o.props, updatedAt: Date.now() };
+  const n: Rec = stampDone(o, { ...o, ...(d.title !== undefined ? { title: d.title } : {}), ...(d.body !== undefined ? { body: d.body } : {}), ...(d.photos ? { photos: d.photos } : {}), props: d.props ? { ...o.props, ...d.props } : o.props, updatedAt: Date.now() });
   S.recs.set(id, n); persist(n);
   const ex = follow(o, n);
   // 반복 할 일의 다음 할 일이 생기거나 지워졌으면 실행 취소를 늘 남긴다(한 번에 둘 다 돌아간다)
@@ -347,7 +354,7 @@ export async function removeWhere(pred: (r: Rec) => boolean, sync = true): Promi
 // 여러 기록을 한 번에 고치고 한 번만 다시 그린다. 실행 취소 한 번으로 모두 되돌린다(표에서 여러 줄 고치기, 유형을 바꿀 때 값 바꾸기)
 export function patchMany(list: { id: string; props?: Record<string, any>; title?: string }[], undoable = true): number {
   const now = Date.now(), before: Rec[] = [], ex: Side[] = [];
-  for (const d of list) { const o = S.recs.get(d.id); if (!o || o.deleted) continue; before.push(o); const n: Rec = { ...o, ...(d.title !== undefined ? { title: d.title } : {}), props: d.props ? { ...o.props, ...d.props } : o.props, updatedAt: now }; S.recs.set(n.id, n); persist(n); ex.push(...follow(o, n)); }
+  for (const d of list) { const o = S.recs.get(d.id); if (!o || o.deleted) continue; before.push(o); const n: Rec = stampDone(o, { ...o, ...(d.title !== undefined ? { title: d.title } : {}), props: d.props ? { ...o.props, ...d.props } : o.props, updatedAt: now }); S.recs.set(n.id, n); persist(n); ex.push(...follow(o, n)); }
   if (ex.length > 1 && pendingNote) pendingNote = `반복 할 일 ${ex.filter(x => !x.before).length}건의 다음 할 일을 추가했습니다`;
   if ((undoable || ex.length) && before.length) pushUndo(() => { const t = Date.now(); for (const o of before) { const b = { ...o, updatedAt: t }; S.recs.set(o.id, b); persist(b); } for (const x of ex) restore(x, t); });
   bump(); return before.length;
