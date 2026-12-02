@@ -148,7 +148,8 @@ export function builtinKinds(): Kind[] {
     k('ask', '클로드 요청', '클로드', 'none', ['list', 'table', 'board'], [p('status', '상태', 'select', ['대기', '진행 중', '확인 필요', '완료']), p('target', '대상', 'text'), DATE, p('res', '결과', 'select', ['처리함', '확인 필요', '할 수 없음'])]),
     // 작업 기록(2026-12-02, worklog.ts): 다른 폴더의 Claude Code 세션에서 클로드와 한 일. 세션이 서버의 /mcp/work로 넣는다. 제목이 한 일, 본문이 어떻게 했는지다.
     // 숨은 값: wdir(일한 폴더의 경로), wfiles(다룬 파일), wtasks(이은 할 일, 업무, 프로젝트), wdocs(다룬 파일 가운데 파일 기록). 클로드 요청처럼 두 공간에 보이고 기록이 생긴 뒤에만 메뉴에 나온다
-    k('worklog', '작업 기록', '클로드', 'none', ['list', 'table', 'calendar'], [DATE, p('dir', '폴더', 'text'), p('tool', '도구', 'select', ['Claude Code', 'Claude', '코덱스', '기타']), { key: 'gist', name: '한 줄 요약', type: 'text' }, p('people', '사람', 'tags'), TAGS]),
+    // 속성(2026-12-03, 사용자 요청: 태그 말고도 거르고 묶을 속성을): 유형과 상태(마지막이 완료라 isDone과 칸반이 통한다), 프로젝트(업무 공간의 프로젝트 제목. from이라 관계로 잡힌다), 산출물(만들거나 고친 파일의 이름. 서버가 다룬 파일에서 뽑는다), 조직, 파일 수. 선택지는 worklog.ts의 WORK_TYPES, WORK_STATUS와 같아야 한다(시험이 견준다)
+    k('worklog', '작업 기록', '클로드', 'none', ['list', 'table', 'board', 'calendar'], [DATE, p('slot', '시간', 'text'), p('type', '유형', 'select', ['문서 작성', '분석과 계산', '자료 조사', '검토와 수정', '정리', '개발', '연락', '기타']), p('status', '상태', 'select', ['진행 중', '확인 필요', '완료']), { key: 'project', name: '프로젝트', type: 'select', options: [], from: 'wproject' }, p('dir', '폴더', 'text'), p('outs', '산출물', 'tags'), { key: 'gist', name: '한 줄 요약', type: 'text' }, p('people', '사람', 'tags'), p('orgs', '조직', 'tags'), TAGS, p('tool', '도구', 'select', ['Claude Code', 'Claude', '코덱스', '기타']), p('nfile', '파일 수', 'number')]),
   ];
 }
 

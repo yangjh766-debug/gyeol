@@ -1,4 +1,5 @@
 // 빠른 입력과 찾기, 그리고 말로 새 종류 만들기
+import { tidySoon } from './TidyRun';
 import { withTemplate } from './schema';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { josa, TYPE_LABEL, today, WORKS } from './model';
@@ -36,6 +37,7 @@ export function Capture() {
     if (!d.existing && d.kind !== 'inbox' && menuHidden(prefsOf(S.settings), d.kind)) msg += `. ${josa(kind.name, '은')} 메뉴에서 꺼 둔 종류라 메뉴의 숨긴 종류 줄과 검색에서 볼 수 있습니다`; // 템플릿: 적은 글이 본문이 되면 본문 틀은 채우지 않는다(withTemplate)
     // 회의: tiro 링크면 회의록을 열고 링크에서 가져오기를 바로 시작한다
     if (d.kind === 'meeting' && d.props.link) { setUI({ cap: false }); go('k/meeting'); if (SAMPLE) { openRec(id); showToast('샘플에서는 링크에서 가져올 수 없습니다. 회의록만 추가했습니다.'); } else { importSoon(id); openRec(id); showToast('회의록을 만들고 링크에서 녹취를 가져오는 중입니다'); } return; }
+    if (!d.existing) tidySoon(id, q.trim()); // 입력 다듬기(설정에서 켰을 때만): 클로드가 제목과 속성을 한 번 다듬는다
     UI.freshId = id; setUI({ cap: false }); go('k/' + d.kind); showToast(msg, true);
     setTimeout(() => { UI.freshId = null; }, 2500);
   };

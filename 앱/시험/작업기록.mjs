@@ -66,6 +66,24 @@ ok('종류 목록에 작업 기록이 있다', kinds.some(k => k.이름 === '작
 const link = (await changes()).find(c => c.type === 'pull' && c.id === 'worklink')?.doc;
 ok('연결한 때만 적는다', !!link && typeof link.at === 'number' && Object.keys(link).sort().join() === 'at,id,updatedAt', JSON.stringify(link));
 
+// 9. 시간을 단서로: 오늘의 핵심에 지금 시간대로 올려 둔 일은 제목이 달라도 앞에 「지금」으로 나오고, 잇지 않고 남기면 그 일을 알려 준다
+{
+  const k = new Date(Date.now() + 9 * 3600 * 1000), nm = k.getUTCHours() * 60 + k.getUTCMinutes(), day = k.toISOString().slice(0, 10), hm = n => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+  const t2 = { ...todo, id: 'wl-todo2-' + tag, title: `제목이 전혀 다른 일 ${tag}`, props: { status: '예정' } }, proj = { ...todo, id: 'wl-proj-' + tag, kind: 'wproject', title: `시험 프로젝트 ${tag}`, props: {}, space: 'work' };
+  const focus = { ...todo, id: 'wl-focus-' + tag, kind: 'focus', title: t2.title, props: { date: day, slot: `${hm(Math.max(0, nm - 20))}~${hm(Math.min(1439, nm + 40))}`, ref: t2.id, status: '예정' } };
+  await post('api/sync', { since: 0, push: [t2, focus, proj].map(r => ({ type: 'rec', id: r.id, doc: r, updatedAt: r.updatedAt })) });
+  const first = JSON.parse(text(await work.callTool({ name: 'find_tasks', arguments: {} })))[0];
+  ok('지금 시간대의 일이 맨 앞에 표시와 함께 나온다', first?.id === t2.id && first.지금 === true && /~/.test(first.오늘계획 || ''), JSON.stringify(first).slice(0, 140));
+  const a2 = { title: `분기 자료 정리 ${tag}`, summary: '## 한 일\n자료를 모아 표로 정리했다. 숫자는 원장과 맞췄고 남은 일은 없다.', folder: `/Users/someone/문서/분기 ${tag}`, type: '분석과 계산', status: '확인 필요', orgs: ['가나 투자'], project: proj.title, ...(nm >= 10 ? { started: hm(nm - 10) } : {}),
+    files: [{ path: `/Users/someone/문서/분기 ${tag}/정리.xlsx`, role: '만듦' }, { path: `/Users/someone/문서/분기 ${tag}/원장.csv`, role: '읽음' }] };
+  const r5 = await work.callTool({ name: 'log_work', arguments: a2 }), id5 = (text(r5).match(/id ([0-9a-f-]{36})/) || [])[1];
+  ok('잇지 않고 남기면 지금 시간대의 일을 알려 준다', !r5.isError && text(r5).includes('지금 시간대에 하기로 잡아 둔 일') && text(r5).includes(t2.title), text(r5).slice(-150));
+  const r6 = await work.callTool({ name: 'log_work', arguments: { ...a2, id: id5, tasks: [t2.id], status: '완료' } }), d5 = (await changes()).find(c => c.type === 'rec' && c.id === id5)?.doc;
+  ok('이으면 더 알리지 않는다', !r6.isError && !text(r6).includes('지금 시간대에') && d5?.props.wtasks?.join() === t2.id);
+  ok('속성이 채워진다', d5?.props.type === '분석과 계산' && d5.props.status === '완료' && d5.props.project === proj.title && d5.props.outs?.join() === '정리.xlsx' && d5.props.orgs?.join() === '가나 투자' && d5.props.nfile === 2 && (nm < 10 || /^\d\d:\d\d~\d\d:\d\d$/.test(d5.props.slot || '')), JSON.stringify({ 유형: d5?.props.type, 상태: d5?.props.status, 프로젝트: d5?.props.project, 산출물: d5?.props.outs, 파일수: d5?.props.nfile, 시간: d5?.props.slot }));
+  ok('본문의 파일에 갈래가 적힌다', /정리\.xlsx` \(만듦\)/.test(d5?.body || ''));
+}
+
 await work.close(); await main.close();
 console.log(bad ? `\n작업 기록: 실패 ${bad}건` : '\n작업 기록: 모두 통과');
 process.exit(bad ? 1 : 0);

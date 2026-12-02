@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { builtinKinds, Kind, Rec } from './model';
 import { linkIndex } from './zettel';
 import { relationIndex, relationsOf, nameIndex } from './relations';
-import { cleanWork, fileRecIds, findTasks, findWork, folderName, recentWork, resolveTasks, scrub, taskBrief, tildePath, withFiles, WL, WORK_GUIDE, WORK_KIND, workCmd, workDoc, workMarkdown } from './worklog';
+import { cleanWork, fileRecIds, findTasks, findWork, folderName, plannedToday, recentWork, resolveTasks, scrub, taskBrief, tildePath, withFiles, WL, WORK_GUIDE, WORK_KIND, WORK_STATUS, WORK_TOOLS_SEL, WORK_TYPES, workCmd, workDoc, workMarkdown, workProject, workSlot } from './worklog';
 
 const kinds = new Map<string, Kind>(builtinKinds().map(k => [k.id, k]));
 kinds.set('wtask', { id: 'wtask', name: '업무', group: '업무', space: 'work', cover: 'none', views: ['table'], updatedAt: 1, props: [{ key: 'status', name: '상태', type: 'select', options: ['예정', '진행 중', '완료'] }, { key: 'date', name: '기한', type: 'date' }, { key: 'project', name: '프로젝트', type: 'select', options: [], from: 'wproject' }] });
@@ -120,5 +120,60 @@ describe('작업 기록: 지난 작업 읽기와 관계', () => {
   it('안내와 등록 명령', () => {
     expect(WORK_GUIDE.length).toBeLessThan(1900); expect(WORK_GUIDE).toContain('log_work');
     expect(workCmd('http://127.0.0.1:8787/', '')).toBe('claude mcp add --scope user --transport http gyeol http://127.0.0.1:8787/mcp/work --header "Authorization: Bearer dev"');
+  });
+});
+
+describe('작업 기록: 시간을 단서로', () => {
+  const a = rec('todo', '질의서 정리 대응', { status: '예정' }), b = rec('wtask', '10월 결산', { status: '진행 중', date: '2026-12-01' }), c = rec('todo', '세탁소 가기', { status: '예정', date: '2026-12-02' }), d = rec('todo', '끝낸 일', { status: '완료' });
+  const f1 = rec('focus', '질의서 정리 대응', { date: T, slot: '14:30~16:30', ref: a.id }), f2 = rec('focus', '10월 결산', { date: T, ref: b.id }), f3 = rec('focus', '어제의 핵심', { date: '2026-12-01', slot: '14:00~15:00', ref: c.id }),
+    f4 = rec('focus', '끝낸 일', { date: T, slot: '09:00~10:00', ref: d.id, side: true }), f5 = rec('focus', '지운 핵심', { date: T, slot: '15:00~16:00', ref: c.id }, { deleted: true }), f6 = rec('focus', '할 일 없이 적은 핵심', { date: T, slot: '15:00~16:00' });
+  const all = [a, b, c, d, f1, f2, f3, f4, f5, f6];
+  it('오늘 올려 둔 일과 지금 시간대(앞뒤 30분)를 찾는다', () => {
+    const at = (m: number) => plannedToday(all, T, m);
+    expect([...at(15 * 60)]).toEqual([[a.id, { slot: '14:30~16:30', now: true }], [b.id, { slot: '', now: false }], [d.id, { slot: '09:00~10:00', now: false }]]);
+    expect(at(14 * 60 + 5).get(a.id)?.now).toBe(true); expect(at(16 * 60 + 55).get(a.id)?.now).toBe(true); expect(at(13 * 60 + 55).get(a.id)?.now).toBe(false); expect(at(17 * 60 + 5).get(a.id)?.now).toBe(false);
+    expect(at(15 * 60).has(c.id)).toBe(false); // 어제의 핵심과 지운 핵심은 보지 않는다
+  });
+  it('찾아 줄 때 지금의 일, 오늘 올려 둔 일을 앞에 두고 표시를 붙인다', () => {
+    const plan = plannedToday(all, T, 15 * 60), list = findTasks(all, kinds, '', 20, plan);
+    expect(list.map(r => r.id)).toEqual([a.id, b.id, d.id, c.id]); // 오늘 올려 둔 일은 완료했어도 넣는다
+    expect(taskBrief(a, kinds, plan)).toMatchObject({ 지금: true, 오늘계획: '14:30~16:30', 제목: '질의서 정리 대응' }); expect(taskBrief(b, kinds, plan)).toMatchObject({ 오늘계획: '시간 미정' });
+    expect(taskBrief(c, kinds, plan)).not.toHaveProperty('오늘계획'); expect(Object.keys(taskBrief(a, kinds, plan))[0]).toBe('지금');
+    expect(findTasks(all, kinds, '결산', 20, plan).map(r => r.id)).toEqual([b.id]); expect(findTasks(all, kinds, '').map(r => r.id)).toEqual([b.id, c.id, a.id]); // plan이 없으면 예전 차례
+  });
+  it('시간 칸: 시작 시각을 알면 남긴 때까지, 다시 남기면 끝만 늦춘다', () => {
+    expect(workSlot(14 * 60 + 30, 16 * 60 + 5)).toBe('14:30~16:05'); expect(workSlot(undefined, 16 * 60)).toBe(''); expect(workSlot(17 * 60, 16 * 60)).toBe('');
+    expect(workSlot(undefined, 18 * 60, '14:30~16:05')).toBe('14:30~18:00'); expect(workSlot(15 * 60, 18 * 60, '14:30~16:05')).toBe('14:30~18:00'); expect(workSlot(undefined, 15 * 60, '14:30~16:05')).toBe('14:30~15:00');
+    const c1 = cleanWork({ ...good, started: '9:05' }, T), c2 = cleanWork({ ...good, started: '25:00' }, T), c3 = cleanWork({ ...good, started: '오후 두 시' }, T);
+    if (c1.ok && c2.ok && c3.ok) { expect(c1.value.started).toBe(545); expect(c2.value.started).toBeUndefined(); expect(c3.value.started).toBeUndefined(); }
+    if (c1.ok) { expect(workDoc(c1.value, [], [], undefined, '09:05~10:00').props.slot).toBe('09:05~10:00'); expect(workDoc(c1.value, [], []).props).not.toHaveProperty('slot'); }
+  });
+});
+
+describe('작업 기록: 속성', () => {
+  const opt = (key: string) => kinds.get(WORK_KIND)!.props.find(p => p.key === key)?.options;
+  it('종류의 선택지와 계산의 선택지가 같다', () => {
+    expect(opt('type')).toEqual(WORK_TYPES); expect(opt('status')).toEqual(WORK_STATUS); expect(opt('tool')).toEqual(WORK_TOOLS_SEL);
+    expect(kinds.get(WORK_KIND)!.props.map(p => p.key)).toEqual(['date', 'slot', 'type', 'status', 'project', 'dir', 'outs', 'gist', 'people', 'orgs', 'tags', 'tool', 'nfile']);
+  });
+  it('유형과 상태는 선택지에 있는 것만, 파일의 갈래와 조직을 받는다', () => {
+    const c = cleanWork({ ...good, type: '분석과 계산', status: '확인 필요', project: ' 월 결산 ', orgs: ['가나 투자', '가나 투자', ''], files: [{ path: '/Users/someone/문서/실사/답변 초안.xlsx', role: '만듦', note: '초안' }, { path: '/Users/someone/문서/실사/원장.csv', role: '읽음' }, { path: '/Users/someone/문서/실사/요약.md', role: '지움' }] }, T);
+    expect(c.ok).toBe(true); if (!c.ok) return;
+    expect(c.value).toMatchObject({ type: '분석과 계산', status: '확인 필요', project: '월 결산', orgs: ['가나 투자'] });
+    expect(c.value.files).toEqual([{ p: '~/문서/실사/답변 초안.xlsx', n: '초안', r: '만듦' }, { p: '~/문서/실사/원장.csv', r: '읽음' }, { p: '~/문서/실사/요약.md' }]);
+    const bad = cleanWork({ ...good, type: '없는 유형', status: '끝' }, T); if (bad.ok) { expect(bad.value.type).toBeUndefined(); expect(bad.value.status).toBeUndefined(); }
+    const d = workDoc(c.value, [], [], undefined, '', '월 결산');
+    expect(d.props).toMatchObject({ type: '분석과 계산', status: '확인 필요', project: '월 결산', outs: ['답변 초안.xlsx'], orgs: ['가나 투자'], nfile: 3 });
+    expect(d.body).toContain('- `~/문서/실사/답변 초안.xlsx` (만듦): 초안'); expect(d.body).toContain('- `~/문서/실사/원장.csv` (읽음)');
+  });
+  it('다시 남기면 유형과 상태는 새 값을 따르고, 주지 않으면 두며, 산출물과 조직은 더한다', () => {
+    const a = cleanWork({ ...good, type: '문서 작성', status: '진행 중', orgs: ['가나 투자'], files: [{ path: '/tmp/초안.docx', role: '만듦' }] }, T), b = cleanWork({ ...good, status: '완료', orgs: ['다라 회계'], files: [{ path: '/tmp/최종.pdf', role: '만듦' }, { path: '/tmp/초안.docx', role: '고침' }] }, T); if (!a.ok || !b.ok) throw new Error('값');
+    const d0 = workDoc(a.value, [], [], undefined, '', '월 결산'), old = rec(WORK_KIND, d0.title, d0.props, { body: d0.body, cAt: 9000, updatedAt: 9000 }), d1 = workDoc(b.value, [], [], old);
+    expect(d1.props).toMatchObject({ type: '문서 작성', status: '완료', project: '월 결산', outs: ['초안.docx', '최종.pdf'], orgs: ['가나 투자', '다라 회계'], nfile: 2 });
+  });
+  it('프로젝트는 프로젝트 기록이 있는 이름만: 준 이름이나 id, 없으면 이은 일에서', () => {
+    const p1 = rec('wproject', '월 결산'), p2 = rec('wproject', '실사 대응'), t1 = rec('wtask', '10월 결산', { project: '월 결산' }), t2 = rec('todo', '프로젝트 없는 일'), gone = rec('wproject', '지운 프로젝트', {}, { deleted: true }), all = [p1, p2, t1, t2, gone];
+    expect(workProject('실사  대응', [], all)).toBe('실사 대응'); expect(workProject(p1.id, [], all)).toBe('월 결산'); expect(workProject('없는 프로젝트', [t1.id], all)).toBe('월 결산');
+    expect(workProject(undefined, [t2.id, p2.id], all)).toBe('실사 대응'); expect(workProject(undefined, [t2.id], all)).toBe(''); expect(workProject('지운 프로젝트', [], all)).toBe('');
   });
 });

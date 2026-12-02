@@ -163,6 +163,7 @@ function Auto() {
     {hasWork() ? <section><div className="shead"><div><h2>반복 업무 자동 시작</h2><p>반복 업무 묶음에서 자동 시작을 선택한 묶음은 기준일(매월이면 1일, 매주면 그 주의 첫날)에 자동으로 시작해 해당 기간의 업무를 만듭니다. 맥이 꺼져 있었다면 기준일부터 3일 안에 시작합니다. 이미 시작한 기간의 업무는 다시 만들지 않습니다. 기본 설정은 꺼짐입니다.</p></div><Sw on={s.auto?.pack === true} label="반복 업무 자동 시작" onChange={v => setOn('pack', v)} /></div>
       <Row name="실행 시각"><Hour label="반복 업무 자동 시작 실행 시각" value={p.times.pack} onChange={h => setTime('pack', h)} /></Row>
       <Row name="자동 시작을 선택한 묶음" desc={recsOf('wpack').filter(r => r.props.auto).map(r => r.title).join(', ') || '아직 없습니다. 반복 업무에서 묶음을 열어 자동 시작을 선택해 주세요'} /></section> : null}
+    <section><div className="shead"><div><h2>입력 다듬기</h2><p>빠른 입력이나 단축어로 기록을 추가하면 클로드가 제목을 짧게 정리하고 사람, 장소, 시간, 태그 같은 속성을 채웁니다. 입력한 글에 있는 내용만 넣고, 다듬은 뒤에는 실행 취소로 되돌릴 수 있습니다. 가계부와 수신함은 다듬지 않습니다. 입력할 때마다 이 맥의 Claude Code 구독 사용량을 조금 사용합니다. 기본 설정은 꺼져 있습니다.</p></div><Sw on={s.auto?.tidy === true} label="입력 다듬기" onChange={v => setOn('tidy', v)} /></div></section>
     <section><div className="shead"><div><h2>관계 제안</h2><p>기록을 저장할 때 본문에 나온 아는 이름(사람 기록과 장소 기록, 이름 칸에 쓴 적 있는 이름, 회사와 프로젝트)이 해당 기록의 칸이나 관계에 없으면 결재함에 추가하도록 제안합니다. 이 기기의 규칙으로 확인하며 클로드는 사용하지 않습니다. 처음 보는 이름과 약속은 기록 창의 버튼을 누를 때만 클로드로 찾습니다. 기본 설정은 꺼짐입니다.</p></div><Sw on={s.auto?.relSug === true} label="관계 제안" onChange={v => setOn('relSug', v)} /></div></section>
     <SweepSettings />
     <Rules />

@@ -9,6 +9,7 @@ const subs = new Set<() => void>();
 const set = (s: SyncStatus) => { if (status !== s) { status = s; subs.forEach(f => f()); } };
 export const useSync = () => useSyncExternalStore(f => { subs.add(f); return () => { subs.delete(f); }; }, () => status);
 export const lastSync = () => last;
+export const syncStatus = (): SyncStatus => status;
 // 서버와 한 번이라도 끝까지 동기화했는지. 처음 고르기는 이 뒤에만 묻는다(다른 기기에서 쓰던 기록이 아직 오지 않았을 뿐일 수 있다)
 let synced = false;
 export const syncedOnce = () => synced;

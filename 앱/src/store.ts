@@ -438,17 +438,21 @@ export function addProp(kindId: string, p: Prop) { const k = S.kinds.get(kindId)
 export function saveNav(patch: NonNullable<Settings['nav']>) { saveSettings({ nav: { ...(S.settings.nav || {}), ...patch } }); }
 export function saveSettings(patch: Partial<Settings>) { S.settings = { ...S.settings, ...patch, updatedAt: Date.now() }; db.put('meta', S.settings, 'settings').catch(fail); dirty('settings', 'settings'); bump(); }
 
+// 이 기기에 처음 도착한 기록을 알려 줄 곳(입력 다듬기 TidyRun.ts가 단축어로 들어온 기록을 맡기는 데 쓴다)
+let remoteNew: ((recs: Rec[]) => void) | null = null;
+export const setRemoteNew = (f: (recs: Rec[]) => void) => { remoteNew = f; };
 // 서버에서 온 변경을 받아들인다(나중에 고친 쪽이 남는다)
 export async function applyRemote(changes: { type: DocType; id: string; doc: any }[]): Promise<number> {
-  const recs: Rec[] = [], kinds: Kind[] = []; let n = 0;
+  const recs: Rec[] = [], kinds: Kind[] = [], fresh: Rec[] = []; let n = 0;
   for (const c of changes) {
-    if (c.type === 'rec') { const l = S.recs.get(c.id); if (!l || c.doc.updatedAt > l.updatedAt) { S.recs.set(c.id, c.doc); recs.push(c.doc); n++; } }
+    if (c.type === 'rec') { const l = S.recs.get(c.id); if (!l || c.doc.updatedAt > l.updatedAt) { S.recs.set(c.id, c.doc); recs.push(c.doc); n++; if (!l && !c.doc.deleted) fresh.push(c.doc); } }
     else if (c.type === 'kind') { const l = S.kinds.get(c.id); if (!l || c.doc.updatedAt > l.updatedAt) { const d = builtinKinds().find(x => x.id === c.id); const k = d ? mergeBuiltin(c.doc, d) : withDefaults(c.doc); S.kinds.set(c.id, k); kinds.push(k); n++; } }
     else if (c.type === 'settings') { if (c.doc.updatedAt > S.settings.updatedAt) { S.settings = c.doc; await db.put('meta', c.doc, 'settings'); n++; } }
     else if (c.type === 'agenda') setAgenda(c.doc);
     else if (c.type === 'pull') setPull(c.doc);
   }
   await db.bulkPut('recs', recs); await db.bulkPut('kinds', kinds);
+  if (fresh.length && remoteNew) { const f = remoteNew; setTimeout(() => f(fresh), 0); }
   if (kinds.length) fillWorkKinds();
   if (n) bump(); return n;
 }
