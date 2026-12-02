@@ -27,7 +27,11 @@ import { cleanNum, rowsToSenders, rowsToSms, SENDER_MAX, senderQuery, SMS_MAX, s
 import { cleanFolder, COLS_QUERY, folderPks, FOLDERS_QUERY, noteCols, notesQuery, rowsToFolders, rowsToNotes } from '../src/notesdb.ts';
 import { BATCH_CHARS, BATCH_MAX, cleanRootText, DEPTH_MAX, docText, NAME_ONLY, expandHome, EXPORT_FILES, EXPORT_MAX, extOf, FILES_MAX, isDocName, relOk, ROOT_MAX, rootProblem, segOk, sizeOk, TEXT_CAP, under, ZIP_PART_MAX } from '../src/docfiles.ts';
 import { readerOf, zipData, zipIndex } from '../src/zip.ts';
+import { testResult } from '../src/linkstate.ts';
 
+// Claude Code를 찾는 자리: 켜 준 쪽의 PATH에 없어도 흔히 설치되는 자리를 뒤에 더한다(공식 설치 명령은 ~/.local/bin, Homebrew는 /opt/homebrew/bin이나 /usr/local/bin).
+// 반드시 뒤에 붙인다: 시험은 PATH 앞에 흉내 낸 claude를 두는데, 앞에 붙이면 진짜 claude가 먼저 잡혀 실제 구독과 실제 달력을 쓰게 된다
+process.env.PATH = [process.env.PATH || '', join(homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'].filter(Boolean).join(':');
 const PORT = Number(process.env.JACHWI_BRIDGE_PORT) || 8790, SERVER = (process.env.JACHWI_URL || 'http://127.0.0.1:8787').replace(/\/$/, ''), TOKEN = process.env.JACHWI_TOKEN || 'dev';
 const MODEL = process.env.JACHWI_MODEL || 'sonnet', CHECK_MODEL = process.env.JACHWI_CHECK_MODEL || 'opus', LIMIT = 240000;
 const work = join(dirname(fileURLToPath(import.meta.url)), '..', '.bridge'); mkdirSync(work, { recursive: true });
@@ -463,6 +467,17 @@ async function filesExport(job) {
 }
 
 // 한 번에 하나씩 처리한다
+// 설정의 「클로드 연결」: 이 맥에 Claude Code가 있는지(자리와 버전)와, 짧은 질문에 실제로 답하는지(로그인)를 알려 준다. 계산은 src/linkstate.ts
+async function claudeStatus() {
+  const w = await run('/usr/bin/which', ['claude'], 5000), path = w.code === 0 ? String(w.out).trim().split('\n')[0] : '';
+  if (!path) return { found: false };
+  const v = await run('claude', ['--version'], 15000);
+  return { found: true, path, version: v.code === 0 ? String(v.out).trim().split('\n')[0].slice(0, 60) : '' };
+}
+async function claudeTest() {
+  const c = await run('claude', ['-p', '"확인"이라고만 답한다.', '--output-format', 'json', '--model', 'haiku', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands'], 90000);
+  return testResult(c.code, c.out, c.err);
+}
 let chain = Promise.resolve();
 const queue = f => { const p = chain.then(f); chain = p.catch(() => {}); return p; };
 const enqueue = job => queue(() => runClaude(job));
@@ -474,13 +489,15 @@ http.createServer((req, res) => {
   // 다리를 부르는 것은 결 서버뿐이다. 브라우저의 화면이 보낸 요청(출처가 붙는다)과 다른 이름의 주소로 온 요청은 비밀번호를 보기 전에 거른다
   if (req.headers.origin || req.headers['sec-fetch-site'] || !['127.0.0.1', 'localhost', '[::1]'].includes(String(req.headers.host || '').toLowerCase().replace(/:\d+$/, ''))) return send(403, { error: '결 서버가 보낸 요청만 받습니다' });
   if ((req.headers.authorization || '') !== 'Bearer ' + TOKEN) return send(401, { error: '비밀번호가 맞지 않습니다' });
-  if (req.method !== 'POST' || !['/run', '/quiz', '/dinner', '/json', '/agenda', '/calendar/create', '/photos/day', '/photos/file', '/sms/list', '/sms/senders', '/notes/folders', '/notes/list', '/remind/put', '/remind/del', '/files/list', '/files/text', '/files/reveal', '/files/export'].includes(req.url)) return send(404, { error: '없는 주소입니다' });
+  if (req.method !== 'POST' || !['/run', '/quiz', '/dinner', '/json', '/agenda', '/calendar/create', '/photos/day', '/photos/file', '/sms/list', '/sms/senders', '/notes/folders', '/notes/list', '/remind/put', '/remind/del', '/files/list', '/files/text', '/files/reveal', '/files/export', '/claude/status', '/claude/test'].includes(req.url)) return send(404, { error: '없는 주소입니다' });
   let body = '';
   const bodyMax = req.url === '/files/export' ? EXPORT_MAX * 2 + 100000 : 300000; // 온톨로지 파일은 크다
   req.on('data', d => { body += d; if (body.length > bodyMax) req.destroy(); });
   req.on('end', async () => {
     let job; try { job = JSON.parse(body); } catch { return send(400, { error: '요청을 읽지 못했습니다' }); }
     // 사진 앱: 클로드를 부르지 않으므로 줄을 세우지 않는다. 사진의 내용은 기록에 남기지 않고 장수만 적는다
+    if (req.url === '/claude/status') { const out = await claudeStatus(); console.log(`${stamp()} 클로드 연결 확인: ${out.found ? '설치됨' : '찾지 못함'}`); return send(200, out); }
+    if (req.url === '/claude/test') { const out = await claudeTest(); console.log(`${stamp()} 클로드 연결 시험: ${out.ok ? '답함' : out.text}`); return send(200, out); }
     if (req.url === '/photos/day') { const out = await photoDay(job); console.log(`${stamp()} 사진 목록: ${out.ok ? out.list.length + '장' : out.text.slice(0, 40)}`); return send(200, out); }
     if (req.url === '/photos/file') { const out = await photoFile(job); if (out.code !== 200) return send(out.code, { error: out.text, ...(out.denied ? { denied: true } : {}) }); res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': out.buf.length, 'Cache-Control': 'no-store' }); return res.end(out.buf); }
     // 끌어오기: 클로드를 부르지 않으므로 줄을 세우지 않는다. 문자와 메모의 내용은 기록(로그)에 남기지 않고 건수만 적는다

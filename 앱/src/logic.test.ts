@@ -4058,3 +4058,24 @@ describe('사진을 담는 크기', () => {
     expect(fullSize('')).toEqual([2048, 0.86]);
   });
 });
+
+describe('설정의 클로드 연결', () => {
+  it('시험 실행의 결과를 읽는다', async () => {
+    const { testResult } = await import('./linkstate');
+    expect(testResult(-1, '', 'spawn claude ENOENT')).toMatchObject({ ok: false, found: false });
+    expect(testResult(0, JSON.stringify({ type: 'result', is_error: false, result: '확인' }), '')).toMatchObject({ ok: true });
+    expect(testResult(1, JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key · Please run /login' }), '')).toMatchObject({ ok: false, found: true, login: true });
+    expect(testResult(1, '', 'Error: not logged in')).toMatchObject({ ok: false, login: true });
+    const other = testResult(1, '', 'rate limit reached'); expect(other.ok).toBe(false); expect(other.login).toBe(false); expect(other.detail).toBe('rate limit reached');
+  });
+  it('상태를 글과 다음 단계로 바꾼다', async () => {
+    const { linkView } = await import('./linkstate');
+    expect(linkView(null, null, false).step).toBeNull();
+    expect(linkView({ bridge: false }, null, true)).toMatchObject({ tone: 'bad', step: 'install' });
+    expect(linkView({ bridge: true, old: true }, null, true).step).toBe('restart');
+    expect(linkView({ bridge: true, found: false }, null, true).step).toBe('install');
+    expect(linkView({ bridge: true, found: true, version: '2.1.0' }, null, true)).toMatchObject({ tone: 'idle', step: 'test' });
+    expect(linkView({ bridge: true, found: true }, { ok: false, login: true, text: '' }, true).step).toBe('login');
+    expect(linkView({ bridge: true, found: true }, { ok: true, text: '' }, true)).toMatchObject({ tone: 'ok', step: 'done' });
+  });
+});

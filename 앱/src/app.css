@@ -620,6 +620,14 @@ details.md pre{margin:10px 0 0;padding:14px 16px;background:var(--surface-2);bor
 /* 설정 > 자료: 아이폰에서 바로 적기(단축어를 만드는 순서와 넣을 값) */
 .set .shc .shc-w{margin:-4px 0 16px;padding:10px 14px;border-radius:14px;background:var(--surface-2);color:var(--ink-2);line-height:1.6;max-width:none}
 .shc-steps{list-style:none;margin:0 0 18px;padding:0;display:flex;flex-direction:column;gap:12px}
+/* 설정의 클로드 연결: 상태 글의 색, 따라 할 순서, 복사할 명령 */
+.cl small[data-tone="ok"]{color:var(--good)} .cl small[data-tone="bad"]{color:var(--bad)}
+.cl .trow .ctl{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.cl-steps{margin-top:14px} .cl-steps li[data-done]{opacity:.55} .cl-steps li[data-done] .shc-n{background:var(--good-soft, var(--surface-2));color:var(--good)} .cl-steps li[data-done] .shc-n svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.cl-steps li[data-now] .shc-n{background:var(--accent);color:#fff}
+.cl-steps b i{font-style:normal;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--accent-soft, var(--surface-2));color:var(--accent);font-size:calc(11.5px*var(--fz));font-weight:600;vertical-align:1px}
+.shc-steps li>div>span.cl-cmd{display:flex;align-items:center;gap:8px;margin-top:6px;max-width:100%} .cl-cmd code{flex:0 1 auto;min-width:0;overflow-x:auto;white-space:nowrap;padding:6px 10px;border-radius:9px;background:var(--surface-2);font-size:calc(12.5px*var(--fz));user-select:all}
+.cl-cmd .btn{flex:none} .cl-steps small{display:block;margin-top:4px;font-size:calc(12px*var(--fz));color:var(--ink-3)}
 .shc-steps li{display:flex;gap:12px;align-items:flex-start;min-width:0}
 .shc-steps li>div{min-width:0}
 .shc-n{flex:none;width:24px;height:24px;margin-top:1px;border-radius:50%;display:grid;place-items:center;font-size:calc(12px*var(--fz));font-weight:700;background:var(--surface-2);color:var(--ink-2);font-variant-numeric:tabular-nums}

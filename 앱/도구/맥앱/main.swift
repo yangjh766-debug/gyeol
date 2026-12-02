@@ -184,7 +184,7 @@ final class 앱: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         [ -d node_modules ] || npm install || exit 1
         npx vite build >/dev/null || { echo "화면을 만들지 못했습니다"; exit 1; }
         node 도구/실행본.mjs >/dev/null || { echo "실행에 쓸 사본을 만들지 못했습니다"; exit 1; }
-        if command -v claude >/dev/null 2>&1 && ! lsof -nP -iTCP:8790 -sTCP:LISTEN >/dev/null 2>&1; then node 도구/클로드다리.mjs & fi
+        if ! lsof -nP -iTCP:8790 -sTCP:LISTEN >/dev/null 2>&1; then node 도구/클로드다리.mjs & fi
         exec npx wrangler dev -c .run/wrangler.toml --ip 127.0.0.1 --port 8787 --persist-to "$PWD/.data" --show-interactive-dev-session=false
         """
         FileManager.default.createFile(atPath: 서버기록.path, contents: nil)
