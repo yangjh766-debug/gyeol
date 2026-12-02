@@ -138,10 +138,10 @@ export function DateField({ value, onChange, label, cls = 'field', format = long
       <div role="dialog" aria-label={`${label} 고르기`} onKeyDown={key}>
         <div className="dp-h"><b><span>{m + 1}월</span><small>{y}</small></b>
           <button type="button" className="dp-n" aria-label="이전 달" onClick={() => setCur(shiftMonth(cur, -1))}><Ico k="left" /></button><button type="button" className="dp-n" aria-label="다음 달" onClick={() => setCur(shiftMonth(cur, 1))}><Ico k="right" /></button></div>
-        <div className="dp-g" ref={grid} role="group" aria-label={`${y}년 ${m + 1}월`}>{weekLabels(ws).map((w, i) => <span key={w} className={'dp-w' + (isSunCol(i, ws) ? ' red' : '')} aria-hidden="true">{w}</span>)}
+        <div className="dp-g" ref={grid} role="group" aria-label={`${y}년 ${m + 1}월`}>{weekLabels(ws).map((w, i) => <span key={w} className={'dp-w' + (isSunCol(i, ws) ? ' red' : isSunCol((i + 1) % 7, ws) ? ' sat' : '')} aria-hidden="true">{w}</span>)}
           {Array.from({ length: lead }, (_, i) => <span key={'e' + i} />)}
           {Array.from({ length: days }, (_, i) => { const d = `${y}-${pad(m + 1)}-${pad(i + 1)}`, h = hol?.get(d);
-            return <button key={d} type="button" className={'dp-d' + (isSunCol((lead + i) % 7, ws) || h ? ' red' : '') + (d === T ? ' now' : '')} tabIndex={d === cur ? 0 : -1} aria-pressed={d === value} aria-label={`${m + 1}월 ${i + 1}일 ${wday(d)}요일${h ? ', ' + h : ''}${d === T ? ', 오늘' : ''}`} {...(d === T ? { 'aria-current': 'date' as const } : {})} onClick={() => pick(d)}>{i + 1}</button>; })}</div>
+            return <button key={d} type="button" className={'dp-d' + (isSunCol((lead + i) % 7, ws) || h ? ' red' : isSunCol((lead + i + 1) % 7, ws) ? ' sat' : '') + (d === T ? ' now' : '')} tabIndex={d === cur ? 0 : -1} aria-pressed={d === value} aria-label={`${m + 1}월 ${i + 1}일 ${wday(d)}요일${h ? ', ' + h : ''}${d === T ? ', 오늘' : ''}`} {...(d === T ? { 'aria-current': 'date' as const } : {})} onClick={() => pick(d)}>{i + 1}</button>; })}</div>
         <div className="dp-f"><button type="button" className="btn sm" onClick={() => pick(T)}>오늘</button>{clear && ok ? <button type="button" className="btn sm q" onClick={() => pick(null)}>지우기</button> : null}</div>
       </div></Pop> : null}
   </>;

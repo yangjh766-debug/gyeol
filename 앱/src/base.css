@@ -281,7 +281,7 @@ svg.dd-c{width:14px;height:14px;opacity:.55;stroke-width:2;transition:transform 
 .dp-w{font-size:calc(11.5px*var(--fz));font-weight:500;color:var(--ink-3);padding:0 0 6px}
 .dp-d{width:36px;height:36px;border-radius:50%;font-size:calc(14px*var(--fz));font-variant-numeric:tabular-nums;text-align:center;transition:background .12s,transform .15s var(--ease)}
 .dp-d:hover{background:color-mix(in oklab,var(--ink) 8%,transparent)} .dp-d:active{transform:scale(.88)}
-.dp-d.red,.dp-w.red{color:var(--accent)}
+.dp-d.red,.dp-w.red{color:var(--accent)} .dp-d.sat,.dp-w.sat{color:color-mix(in oklab,var(--accent) 78%,var(--ink-2))}
 .dp-d:focus-visible{outline-offset:1px}
 .dp-d.now{font-weight:700;box-shadow:inset 0 0 0 1.5px var(--accent)}
 .dp-d[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);font-weight:600;box-shadow:none}

@@ -253,6 +253,9 @@ img{max-width:100%}
 .day .dn b{min-width:22px;height:22px;padding:0 4px;border-radius:999px;display:grid;place-items:center;font-weight:600}
 .day .dn i{font-weight:500;font-size:calc(10.5px*var(--fz));color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:72px}
 .day.red .dn{color:var(--accent)}
+/* 종류 화면의 캘린더도 캘린더 화면과 같게(2026-12-02): 토요일은 강조색 숫자, 일요일과 공휴일의 칸에는 옅은 물을 들인다 */
+.cal .wd.sat,.day.sat .dn{color:color-mix(in oklab,var(--accent) 78%,var(--ink-2))}
+.day.red:not(.has):not(.sel){background:color-mix(in oklab,var(--accent) 5%,transparent)}
 .day.now .dn b{background:var(--accent);color:var(--accent-ink)}
 .day .ph{position:absolute;inset:0;border-radius:0;aspect-ratio:auto}
 .day.has .dn{color:var(--on-photo);text-shadow:0 1px 3px rgba(0,0,0,.55)} .day.has .dn i{color:var(--on-photo)}

@@ -229,8 +229,12 @@
 
   /* ---------- 캘린더: 칸의 선을 빼고 고른 날과 오늘만 면으로 ---------- */
   .calnav b{font-weight:800;letter-spacing:-.035em}
-  .day{border-top:0;border-radius:14px}
-  .day.sel{border-top:0;box-shadow:none;background:var(--surface-2)}
+  /* 종류 화면의 캘린더(가계부, 일기 따위): 캘린더 화면과 같은 회색 칸에 주말만 옅은 물을 들인다. 빈 자리(pad)는 비워 둔다 */
+  .cal{gap:6px}
+  .day{border-top:0;border-radius:14px;background:var(--surface-2)} .day.pad{background:none}
+  .day:hover{background:var(--surface-3)}
+  .day.sat:not(.has):not(.sel){background:color-mix(in oklab,var(--accent) 5%,var(--surface-2))} .day.red:not(.has):not(.sel){background:color-mix(in oklab,var(--bad) 5%,var(--surface-2))}
+  .day.sel{border-top:0;box-shadow:inset 0 0 0 2px var(--accent);background:var(--card)}
   .day .dsum{font-weight:700}
   .daybox{border-top:0;margin-top:14px}
   /* 모아 보는 캘린더(#calendar): 칸의 선 대신 옅은 회색 면과 틈으로 나눈다 */
@@ -456,7 +460,7 @@
   .sheet{border-radius:26px 26px 0 0}
   .lsum>.big{border-bottom:0}
   .lsum>div{padding:18px 20px 16px}
-  .day{border-radius:10px}
+  .day{border-radius:10px} .cal{gap:3px}
   .wall{gap:28px 14px}
 } }
 @media (max-width:1020px){ :where(:root[data-look="clean"]){
