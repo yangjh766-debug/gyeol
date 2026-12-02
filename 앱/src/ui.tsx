@@ -63,7 +63,7 @@ const PATHS: Record<string, string> = {
   star: '<path d="M12 4.2l2.35 4.9 5.35.72-3.9 3.73.96 5.3L12 16.3l-4.76 2.55.96-5.3-3.9-3.73 5.35-.72z"/>', starf: '<path fill="currentColor" d="M12 4.2l2.35 4.9 5.35.72-3.9 3.73.96 5.3L12 16.3l-4.76 2.55.96-5.3-3.9-3.73 5.35-.72z"/>',
   table: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4 10h16M4 14.5h16M10 10v9"/>', dots: '<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>',
 };
-export const KIND_ICON: Record<string, string> = { diary: 'diary', meeting: 'people', movie: 'film', book: 'book', music: 'music', todo: 'todo', chore: 'home', money: 'coin', note: 'note', inbox: 'tray', focus: 'aim', clip: 'clip', ask: 'say', quiz: 'check', artifact: 'grid', workout: 'run', trip: 'pin', person: 'people', place: 'pin', food: 'fridge', recipe: 'pot', dinner: 'bowl', shop: 'cart', wtask: 'todo', wproject: 'table', worg: 'home', wdecision: 'note', wpack: 'cal', event: 'cal', file: 'clip' };
+export const KIND_ICON: Record<string, string> = { diary: 'diary', meeting: 'people', movie: 'film', book: 'book', music: 'music', todo: 'todo', chore: 'home', money: 'coin', note: 'note', inbox: 'tray', focus: 'aim', clip: 'clip', ask: 'say', quiz: 'check', artifact: 'grid', workout: 'run', trip: 'pin', person: 'people', place: 'pin', food: 'fridge', recipe: 'pot', dinner: 'bowl', shop: 'cart', wtask: 'todo', wproject: 'table', worg: 'home', wdecision: 'note', wpack: 'cal', event: 'cal', file: 'clip', worklog: 'check' };
 export const Ico = ({ k, cls = 'i' }: { k: string; cls?: string }) => <svg className={cls} viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: PATHS[k] || PATHS.grid }} />;
 export const Stars = ({ r }: { r: number | null | undefined }) => r == null || (r as any) === '' ? null : <span className="stars" style={{ '--r': r } as CSSProperties} role="img" aria-label={`별점 ${r}`}>★★★★★</span>;
 
@@ -112,7 +112,7 @@ export const NamedCtx = createContext(false);
 const vtName = (id: string) => 'm' + id.replace(/[^a-zA-Z0-9_-]/g, '');
 // 종류마다 정해 둔 색상(색상환의 각도). 타임라인과 메뉴의 아이콘, 태그 알약이 같은 계열의 옅은 물감 색을 쓴다
 const HUES = [22, 48, 82, 140, 172, 205, 240, 272, 308, 345];
-const KIND_HUE: Record<string, number> = { diary: 48, workout: 140, meeting: 205, movie: 272, book: 140, music: 345, todo: 240, chore: 172, money: 82, note: 48, inbox: 205, focus: 22, clip: 205, quiz: 308, artifact: 22, ask: 22, food: 172, recipe: 22, dinner: 82, shop: 240, wtask: 240, wproject: 205, worg: 140, wdecision: 48, wpack: 172, event: 262, file: 240 };
+const KIND_HUE: Record<string, number> = { diary: 48, workout: 140, meeting: 205, movie: 272, book: 140, music: 345, todo: 240, chore: 172, money: 82, note: 48, inbox: 205, focus: 22, clip: 205, quiz: 308, artifact: 22, ask: 22, food: 172, recipe: 22, dinner: 82, shop: 240, wtask: 240, wproject: 205, worg: 140, wdecision: 48, wpack: 172, event: 262, file: 240, worklog: 172 };
 export const tintHue = (s: string) => HUES[hashHue(s) % HUES.length];
 export const kindHue = (k: Kind | undefined) => !k ? 48 : KIND_HUE[k.id] ?? tintHue(k.name);
 

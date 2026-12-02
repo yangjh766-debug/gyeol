@@ -163,7 +163,7 @@ export const hasWork = () => kindList().some(k => k.space === 'work');
 // 수신함과 핵심 3가지와 반복 업무는 기록이 생긴 뒤에만 메뉴에 보인다(쓰지 않는 사람의 메뉴가 늘지 않게). 들어가는 길은 오늘 화면의 카드다
 // 사람과 장소는 기본으로 메뉴에 내놓지 않는다(prefs.ts의 OFF_MENU. 사람과 장소 화면에서 다루고, 메뉴 편집에서 켤 수 있다)
 // 수신함은 비어 있어도 늘 보인다(2026-12-01 밤, 사용자 요청: 모아 두고 처리하는 자리는 늘 보이게)
-const LAZY = ['focus', 'wpack', 'file', 'worklog'];
+const LAZY = ['focus', 'wpack', 'file']; // 작업 기록은 기록이 없어도 메뉴에 보인다(2026-12-03, 사용자 요청)
 // withHidden: 메뉴 편집 중에는 설정에서 숨긴 종류도 함께 보여 다시 켤 수 있게 한다. 묶음의 차례는 설정의 묶음 순서(nav.groups)를 따른다
 export function groupedKinds(withHidden = false) { const work = UI.space === 'work' && hasWork(), p = prefsOf(S.settings); const ks = sortByOrder(kindList().filter(k => !k.hidden && !k.sub && (withHidden || !menuHidden(p, k.id)) && (k.id !== 'stress' || recsOf('stress').length > 0) && (k.id !== 'ask' || !S.settings.started || recsOf('ask').length > 0) && (!LAZY.includes(k.id) || (recsOf(k.id).length > 0 && shownIn(k.id, p.hidden)))).filter(k => k.id === 'ask' || k.id === 'event' || k.id === 'worklog' || (k.space === 'work') === work), p.order); return p.groups.map(g => [g, ks.filter(k => (work && k.id === 'event' ? '업무' : groupOf(k)) === g)] as const).filter(x => x[1].length); }
 // 일정은 두 공간에서 함께 쓰는 종류다(클로드 요청처럼). 개인 공간에서는 생활 묶음, 업무 공간에서는 업무 묶음에 보인다. 기록은 만든 공간을 기록의 space에 적는다

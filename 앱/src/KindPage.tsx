@@ -170,6 +170,7 @@ export function KindPage({ id }: { id: string }) {
     : know ? <Empty title="지식 기록이 아직 없습니다" action="빠른 입력" icon="plus" onAction={() => setUI({ cap: true })}>메모, 스크랩, 자료실, 책을 작성하면 한 표에 모아 유형, 읽기 상태, 중요도, 연결 수로 필터링하고 정렬할 수 있습니다. 빠른 입력에 링크를 붙여 넣으면 스크랩으로 저장됩니다.</Empty>
     : agg ? <Empty title="작품 기록이 아직 없습니다" action="빠른 입력" icon="plus" onAction={() => setUI({ cap: true })}>빠른 입력에 "오펜하이머 봤다 별 넷 반"처럼 적으면 영화, 책, 음악으로 분류하고 별점과 날짜까지 입력합니다.</Empty>
     : id === 'ask' ? <Empty title="아직 클로드에게 요청한 내용이 없습니다">{HINT.ask}</Empty>
+    : id === 'worklog' ? <Empty title="작업 기록이 아직 없습니다" action="설정 열기" icon="gear" onAction={() => { settingsJump.tab = 'data'; go('settings'); }}>다른 폴더에서 Claude Code로 일한 뒤 「결에 작업 기록 남겨 줘」라고 하면 한 일, 방법, 다룬 파일, 결정한 내용, 남은 일이 여기에 저장됩니다. 설정의 자료에 있는 Claude Code 작업 기록에서 먼저 연결해 주세요.</Empty>
     : id === 'file' ? <Empty title="파일 기록이 아직 없습니다" action="설정 열기" icon="gear" onAction={() => { settingsJump.tab = 'data'; go('settings'); }}>설정의 자료에서 폴더의 문서 추가를 켜고 폴더를 추가한 뒤 지금 스캔을 누르면, 그 폴더의 문서가 파일 기록으로 추가되어 다른 기록과 연결됩니다.</Empty>
     : <Empty title={`${name} 기록이 아직 없습니다`} action={ADD[id] || '새 기록'} icon="plus" onAction={addNew}>{HINT[id] || '새 기록을 누르면 바로 적을 수 있습니다. 빠른 입력에 한 줄로 적어도 됩니다.'}</Empty>;
   // 이 화면이 따르는 방법의 이름(매트릭스 보기, 메모, 수신함)
