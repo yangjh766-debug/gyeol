@@ -31,7 +31,7 @@ if (meet) {
   const okDeep = two.단계 === 2 && two.찾은기록.length > 0 && two.찾은기록.every(x => x.단계 <= 2 && typeof x.경로 === 'string' && x.경로.startsWith(meet.제목)) && todo2.찾은기록.every(x => x.종류 === '할 일') && badKind.isError;
   console.log('여러 단계 읽기:', okDeep ? '통과' : '실패', `(두 단계 ${two.전체}건, 예: ${two.찾은기록[0]?.경로 || '없음'} / 세 단계 할 일 ${todo2.전체}건 / 없는 종류 ${badKind.isError ? '거절' : '받음'})`);
   if (!okDeep) process.exitCode = 1;
-  if (tools.tools.filter(t => /^(create|update|add|set)_/.test(t.name)).length !== 10) { console.error('쓰기 도구의 수가 바뀌었습니다(자료 넣기의 create_table과 add_rows, 보기 설정의 set_view, 선택지의 add_options, 가계부 분류 규칙의 set_spend_rule까지 열)'); process.exitCode = 1; }
+  if (tools.tools.filter(t => /^(create|update|add|set|move)_/.test(t.name)).length !== 11) { console.error('쓰기 도구의 수가 바뀌었습니다(자료 넣기의 create_table과 add_rows, 보기 설정의 set_view, 선택지의 add_options, 가계부 분류 규칙의 set_spend_rule, 종류 옮기기의 move_record까지 열하나)'); process.exitCode = 1; }
 } else console.log('관계 읽기: 샘플 회의록이 없어 건너뜀');
 // 관계 속성(값은 기록 id): 클로드가 제목으로 넣고, 읽을 때는 제목으로 받는지. 시험용 종류를 맞추기 길로 서버에 올린다
 {
@@ -71,6 +71,15 @@ if (meet) {
   const okSet = !o1.err && /더했습니다/.test(o1.t) && /이미 있는/.test(o2.t) && o3.err && !r1.err && /분류 선택지에 시험분류나/.test(r1.t) && r2.err && /지웠습니다/.test(r3.t) && cats.includes('시험분류가') && cats.includes('시험분류나');
   console.log('설정 도구:', okSet ? '통과' : '실패', `(선택지 ${o1.err ? '거절' : '더함'}, 다시 ${/이미 있는/.test(o2.t) ? '그대로' : '?'}, 선택 속성 아님 ${o3.err ? '거절' : '받음'}, 규칙 ${r1.err ? '거절' : '정함'}, 짧은 말 ${r2.err ? '거절' : '받음'}, 지우기 ${/지웠습니다/.test(r3.t) ? '됨' : '?'})`);
   if (!okSet) process.exitCode = 1;
+}
+// 종류 옮기기: 지어낸 할 일을 만들어 업무로 옮기고 되돌린다
+{
+  const text = async (name, args) => { const r = await client.callTool({ name, arguments: args }); return { err: !!r.isError, t: r.content[0].text }; };
+  const made = await text('create_record', { kind: '할 일', title: '옮기기 시험 가나다', props: { 기한: '2026-12-31', 중요: true } }), id = (made.t.match(/[0-9a-f]{8}-[0-9a-f-]{27}/) || [])[0];
+  const hasWork = list.some(k => k.id === 'wtask'), mv = id && hasWork ? await text('move_record', { id, kind: '업무' }) : null, back = mv && !mv.err ? await text('move_record', { id, kind: '할 일' }) : null, bad = id ? await text('move_record', { id, kind: '없는종류가나' }) : null;
+  const okMv = !!id && (!hasWork || (mv && !mv.err && /업무으로 옮겼습니다|업무로 옮겼습니다/.test(mv.t) && back && !back.err)) && bad?.err;
+  console.log('종류 옮기기:', okMv ? '통과' : '실패', `(만들기 ${made.err ? '거절' : '됨'}, ${hasWork ? `업무로 ${mv?.err ? '거절' : '옮김'}, 되돌리기 ${back?.err ? '거절' : '됨'}` : '업무 종류 없음'}, 없는 종류 ${bad?.err ? '거절' : '받음'})`);
+  if (!okMv) process.exitCode = 1;
 }
 const bad = await client.callTool({ name: 'get_record', arguments: { id: '없는-id' } });
 console.log('없는 기록 요청:', bad.isError ? '오류로 알려 줌: ' + bad.content[0].text : '오류 표시 없음');

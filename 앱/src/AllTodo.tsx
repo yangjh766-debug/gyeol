@@ -1,9 +1,12 @@
 // 모든 할 일(2026-12-01 밤, 사용자 요청): 개인 공간의 할 일과 업무 공간의 업무를 한 화면에서 본다(주소 #todos).
 // 두 종류는 중요(imp), 긴급(urg), 상태(status), 기한(date), 담당(who)의 키가 같아 한 매트릭스에 놓을 수 있다. 기록은 옮기거나 고치지 않고 함께 보기만 한다.
 // 카드마다 개인인지 업무인지 표시하고, 업무는 상태와 프로젝트와 기다리는 상대를 함께 보인다. 종류 화면(KindPage)과 따로 둔 작은 화면이다.
-import { DragEvent, useState } from 'react';
+import { DragEvent, useRef, useState } from 'react';
 import { fmt, isDone, Rec, today } from './model';
-import { patchRec, recsOf, S, showToast, useV } from './store';
+import { moveRec, patchRec, recsOf, S, showToast, useV } from './store';
+import { post, said, useBusy } from './Desk';
+import { useSync } from './sync';
+import { isComposing, SAMPLE } from './ui';
 import { recall, remember } from './device';
 import { Ck, Empty, go, openRec, Seg, vt } from './ui';
 import { Method } from './inputs';
@@ -35,7 +38,15 @@ function Card({ r, T, drag }: { r: Rec; T: string; drag?: boolean }) {
   return <div className="kcard at-c" data-id={r.id} {...(drag ? { draggable: true, onDragStart: (e: DragEvent) => { e.dataTransfer.setData('text/plain', r.id); e.dataTransfer.effectAllowed = 'move'; } } : {})}>
     <Ck on={false} later label="완료로 표시" onToggle={done} />
     <button className="o" onClick={() => openRec(r.id)}><span style={{ minWidth: 0 }}><b>{r.title || '제목 없음'}</b><small {...(info.late ? { 'data-late': '' } : {})}>{info.text || (isWork(r) ? '업무' : '할 일')}</small></span></button>
-    <i className="at-s" data-s={isWork(r) ? 'work' : 'home'}>{isWork(r) ? '업무' : '개인'}</i></div>;
+    <button type="button" className="at-s" data-s={isWork(r) ? 'work' : 'home'} title={isWork(r) ? '개인의 할 일로 옮기기' : '업무로 옮기기'} aria-label={`${r.title}: ${isWork(r) ? '업무. 누르면 개인의 할 일로 옮깁니다' : '개인. 누르면 업무로 옮깁니다'}`}
+      onClick={() => { const to = isWork(r) ? 'todo' : 'wtask', m = moveRec(r.id, to); if (m) showToast(`${r.title}: ${to === 'wtask' ? '업무로' : '개인의 할 일로'} 옮겼습니다${m.lost.length ? `. 가져가지 못한 속성: ${m.lost.join(', ')}` : ''}`, true); }}>{isWork(r) ? '업무' : '개인'}</button></div>;
+}
+
+// 이 화면의 일을 두고 클로드에게 요청하기: 지금 보이는 일의 id를 함께 보내 "여기 있는 것 전부"가 통하게 한다(서버가 id를 다시 찾아 할 일과 업무만 받는다)
+function AskLine({ ids }: { ids: string[] }) {
+  const input = useRef<HTMLInputElement>(null), [sending, run] = useBusy('alltodo-ask'), off = SAMPLE || useSync() === 'off';
+  const send = () => { const text = input.current?.value.trim(); if (!text) return; if (off) return showToast(SAMPLE ? '샘플에서는 클로드에게 요청할 수 없습니다. 맥에서 앱을 실행하면 사용할 수 있습니다.' : '맥의 결 서버에 연결되어 있을 때 요청할 수 있습니다.'); input.current!.value = ''; run(async () => said(await post('/api/ask', { text, ids: ids.slice(0, 60) }))); };
+  return <div className="form ask1 at-ask"><input ref={input} type="text" placeholder="클로드에게 요청, 예: 여기 있는 일 전부 업무로 옮겨 줘" aria-label="이 화면의 일에 대해 클로드에게 요청" disabled={sending} onKeyDown={e => { if (!isComposing(e) && e.key === 'Enter') send(); }} /><button className="btn p" disabled={sending} onClick={send}>{sending ? '처리 중' : '보내기'}</button></div>;
 }
 
 export function AllTodo() {
@@ -50,6 +61,7 @@ export function AllTodo() {
     <div className="body at">
       <div className="at-t"><Seg value={view} label="보기" options={[['quad', '매트릭스'], ['list', '리스트']]} onChange={v => { setView(v); remember('alltodo-view', v); }} />
         <Seg value={scope} label="범위" options={[['all', '전체'], ['home', '개인'], ['work', '업무']]} onChange={v => { setScope(v); remember('alltodo-scope', v); }} /></div>
+      <AskLine ids={list.map(r => r.id)} />
       {!list.length ? <Empty title="끝내지 않은 일이 없습니다" action="할 일 열기" onAction={() => go('k/todo')}>할 일이나 업무를 추가하면 여기에 함께 나옵니다.</Empty>
         : view === 'quad' ? <><div className="quad">{CELLS.map(([x, y], i) => { const C = list.filter(r => !!r.props.imp === x && !!r.props.urg === y);
           return <div key={i} className="qcell" data-q={i} {...(over === i ? { 'data-over': '' } : {})} onDragOver={e => { e.preventDefault(); if (over !== i) setOver(i); }} onDragLeave={() => setOver(-1)} onDrop={drop(i)}>
