@@ -39,7 +39,7 @@ export function todoChips(r: Rec, T: string, flags = true): Chip[] {
   const d = typeof r.props.date === 'string' ? r.props.date : '', who = String(r.props.who || ''), st = String(r.props.status || ''), out: Chip[] = [];
   if (flags && r.props.imp) out.push({ t: '중요', k: 'imp' });
   if (flags && r.props.urg) out.push({ t: '긴급', k: 'urg' });
-  if (d) out.push(d < T ? { t: `${fmt(d)}까지, 지남`, k: 'late' } : d === T ? { t: '오늘까지', k: 'today' } : { t: `${fmt(d)}까지`, k: 'due' });
+  if (d) out.push(d < T ? { t: `${fmt(d)}까지, 기한 지남`, k: 'late' } : d === T ? { t: '오늘까지', k: 'today' } : { t: `${fmt(d)}까지`, k: 'due' });
   if (isWork(r)) {
     if (st === '회신 대기') out.push({ t: r.props.waitWho ? `${r.props.waitWho}의 회신 대기` : '회신 대기', k: 'wait' }); else if (st && st !== '대기') out.push({ t: st, k: 'st' });
     if (r.props.proj) out.push({ t: String(r.props.proj), k: 'proj' });
@@ -57,7 +57,7 @@ export function listGroups(list: Rec[], by: ListSort, T: string): { name: string
   const rank = (r: Rec) => (r.props.imp ? 2 : 0) + (r.props.urg ? 1 : 0);
   if (by === 'quad') return CELLS.map(([x, y], i) => ({ name: NAMES[i], note: NOTES[i], recs: list.filter(r => !!r.props.imp === x && !!r.props.urg === y).sort(byDue) })).filter(g => g.recs.length);
   const week = addDays(T, 7), at = (r: Rec) => { const d = typeof r.props.date === 'string' ? r.props.date : ''; return !d ? 4 : d < T ? 0 : d === T ? 1 : d <= week ? 2 : 3; };
-  return [['기한 지남', '먼저 정리할 일'], ['오늘까지', ''], ['7일 안', ''], ['그 뒤', ''], ['기한 없음', '']].map(([name, note], i) => ({ name, note, recs: list.filter(r => at(r) === i).sort((a, b) => String(a.props.date || '').localeCompare(String(b.props.date || '')) || rank(b) - rank(a) || b.createdAt - a.createdAt) })).filter(g => g.recs.length);
+  return [['기한 지남', '먼저 정리할 일'], ['오늘까지', ''], ['7일 이내', ''], ['이후', ''], ['기한 없음', '']].map(([name, note], i) => ({ name, note, recs: list.filter(r => at(r) === i).sort((a, b) => String(a.props.date || '').localeCompare(String(b.props.date || '')) || rank(b) - rank(a) || b.createdAt - a.createdAt) })).filter(g => g.recs.length);
 }
 // 기한이 가까운 순(기한이 없는 것은 뒤), 같으면 최근에 만든 순
 export const byDue = (a: Rec, b: Rec) => String(a.props.date || '9999').localeCompare(String(b.props.date || '9999')) || b.createdAt - a.createdAt;
@@ -84,7 +84,7 @@ function FocusPop({ r, f, anchor, onClose }: { r: Rec; f?: Rec; anchor: HTMLElem
   const add = (side: boolean) => { if (!side && isFull) return; vt(() => addRec('focus', { title: r.title, props: focusProps(r, date, est, { ...(slot ? { slot } : {}), ...(side ? { side: true } : {}) }) }, { undo: true })); showToast(`${r.title}: ${side ? `${day} 일정표에 추가했습니다` : `${day}의 핵심에 추가했습니다`}${slot ? `(${slot})` : ''}`, true); onClose(); };
   const save = () => { if (!f || isFull) return; vt(() => patchRec(f.id, { props: { date, est, slot } }, { undo: true })); showToast(`${r.title}: ${slot ? `${day} ${slot}으로 바꿨습니다` : `${day}로 바꿨습니다. 시간은 정하지 않았습니다`}`, true); onClose(); };
   const drop = () => { if (!f) return; vt(() => delRec(f.id, { undo: true })); showToast(`${r.title}: ${wasSide ? '일정표에서' : '핵심에서'} 뺐습니다`, true); onClose(); };
-  const name = f ? (wasSide ? '일정표 시간 바꾸기' : '핵심 시간 바꾸기') : '핵심에 추가';
+  const name = f ? (wasSide ? '일정표 시간 변경' : '핵심 시간 변경') : '핵심에 추가';
   const note = isFull ? `${day}의 핵심이 이미 ${FOCUS_MAX}개입니다. ${f ? '다른 날을 고르세요.' : `핵심으로 세지 않고 일정표에만 추가할 수 있습니다.${days.some(d => d !== date && !full(d)) ? ` ${dayWord(days.find(d => d !== date && !full(d))!, T)}은 핵심을 추가할 수 있습니다.` : ''}`}`
     : `${f ? '' : `${day}의 핵심 ${n}개에 하나를 추가합니다. `}${slot ? `${slot}에 일정표에 놓입니다.` : '시간은 오늘 화면의 일정표에서 나중에 정할 수 있습니다.'}${clash.length ? ` 이 시간에 다른 일이 있습니다: ${clash.slice(0, 2).join(', ')}` : ''}`;
   return <Pop anchor={anchor} onClose={() => onClose()} cls="menu gs-pop at-fp" title={name}>
@@ -158,7 +158,7 @@ export function AllTodo() {
     <div className="body at">
       <div className="at-t"><Seg value={view} label="보기" options={[['quad', '매트릭스'], ['list', '리스트']]} onChange={v => { setView(v); remember('alltodo-view', v); }} />
         <Seg value={scope} label="범위" options={[['all', '전체'], ['home', '개인'], ['work', '업무']]} onChange={v => { setScope(v); remember('alltodo-scope', v); }} />
-        {view === 'list' ? <Seg value={sort} label="리스트의 순서" options={[['quad', '중요도순'], ['due', '기한순']]} onChange={v => { setSort(v); remember('alltodo-sort', v); }} /> : null}</div>
+        {view === 'list' ? <Seg value={sort} label="리스트 순서" options={[['quad', '중요도순'], ['due', '기한순']]} onChange={v => { setSort(v); remember('alltodo-sort', v); }} /> : null}</div>
       <AskLine ids={list.map(r => r.id)} />
       {!list.length ? <Empty title="끝내지 않은 일이 없습니다" action="할 일 열기" onAction={() => go('k/todo')}>할 일이나 업무를 추가하면 여기에 함께 나옵니다.</Empty>
         : view === 'quad' ? <><div className="quad">{CELLS.map(([x, y], i) => { const C = list.filter(r => !!r.props.imp === x && !!r.props.urg === y);

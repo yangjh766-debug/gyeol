@@ -4038,14 +4038,14 @@ describe('모든 할 일의 리스트: 속성 알약과 묶음', () => {
   const r = (kind: string, title: string, props: Record<string, any>, createdAt = 1) => ({ id: title, kind, title, body: '', props, photos: [], createdAt, updatedAt: 1, owner: 'a', space: kind === 'wtask' ? 'work' : 'home' }) as any;
   const T = '2026-12-02';
   it('알약: 중요와 긴급, 기한, 상태, 프로젝트를 나눠 낸다', () => {
-    expect(todoChips(r('wtask', '가', { imp: true, urg: true, date: '2026-12-01', status: '회신 대기', waitWho: '다라 회계', proj: '가나 프로젝트', who: '나' }), T)).toEqual([{ t: '중요', k: 'imp' }, { t: '긴급', k: 'urg' }, { t: '12월 1일까지, 지남', k: 'late' }, { t: '다라 회계의 회신 대기', k: 'wait' }, { t: '가나 프로젝트', k: 'proj' }]);
+    expect(todoChips(r('wtask', '가', { imp: true, urg: true, date: '2026-12-01', status: '회신 대기', waitWho: '다라 회계', proj: '가나 프로젝트', who: '나' }), T)).toEqual([{ t: '중요', k: 'imp' }, { t: '긴급', k: 'urg' }, { t: '12월 1일까지, 기한 지남', k: 'late' }, { t: '다라 회계의 회신 대기', k: 'wait' }, { t: '가나 프로젝트', k: 'proj' }]);
     expect(todoChips(r('wtask', '나', { imp: true, status: '대기' }), T, false)).toEqual([]);
     expect(todoChips(r('todo', '다', { date: T, status: '진행 중', who: '민수', tags: ['집'] }), T)).toEqual([{ t: '오늘까지', k: 'today' }, { t: '진행 중', k: 'st' }, { t: '담당 민수', k: 'who' }, { t: '집', k: 'tag' }]);
   });
   it('묶음: 중요도순은 네 칸 차례, 기한순은 지난 것부터이고 빈 묶음은 내지 않는다', () => {
     const list = [r('todo', '나중', { date: '2026-12-20' }), r('wtask', '급함', { imp: true, urg: true }), r('todo', '지남', { imp: true, date: '2026-11-30' }), r('wtask', '오늘', { date: T }), r('todo', '이번 주', { date: '2026-12-09', urg: true }), r('todo', '없음', {})];
     expect(listGroups(list, 'quad', T).map(g => [g.name, g.recs.map(x => x.title)])).toEqual([['즉시 실행', ['급함']], ['계획 수립', ['지남']], ['위임', ['이번 주']], ['제거', ['오늘', '나중', '없음']]]);
-    expect(listGroups(list, 'due', T).map(g => [g.name, g.recs.map(x => x.title)])).toEqual([['기한 지남', ['지남']], ['오늘까지', ['오늘']], ['7일 안', ['이번 주']], ['그 뒤', ['나중']], ['기한 없음', ['급함', '없음']]]);
+    expect(listGroups(list, 'due', T).map(g => [g.name, g.recs.map(x => x.title)])).toEqual([['기한 지남', ['지남']], ['오늘까지', ['오늘']], ['7일 이내', ['이번 주']], ['이후', ['나중']], ['기한 없음', ['급함', '없음']]]);
     expect(listGroups([], 'due', T)).toEqual([]);
   });
 });

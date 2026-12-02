@@ -18,13 +18,13 @@ export function testResult(code: number | null, out: string, err: string): LinkT
 
 // 상태를 화면 글과 다음에 할 단계로. s가 null이면 아직 확인 중이다
 export function linkView(s: LinkStatus | null, t: LinkTest | null, serverOn: boolean): { tone: 'ok' | 'bad' | 'idle'; text: string; step: LinkStep | null } {
-  if (!serverOn) return { tone: 'idle', text: '맥의 결 서버에 연결되어 있을 때 확인할 수 있습니다.', step: null };
+  if (!serverOn) return { tone: 'idle', text: '이 맥의 결 서버에 연결되어 있을 때 확인할 수 있습니다.', step: null };
   if (!s) return { tone: 'idle', text: '확인하는 중입니다.', step: null };
-  if (!s.bridge) return { tone: 'bad', text: '클로드 다리가 꺼져 있습니다. 이 맥에서 Claude Code를 찾지 못했거나, 결 앱을 켠 뒤에 설치한 경우입니다. 아래 순서대로 설치하고 결 앱을 껐다 켜 주세요.', step: 'install' };
-  if (s.old) return { tone: 'bad', text: '클로드 다리가 예전 버전으로 켜져 있어 상태를 확인하지 못했습니다. 결 앱을 완전히 끄고 다시 켜 주세요.', step: 'restart' };
+  if (!s.bridge) return { tone: 'bad', text: '클로드 연결 프로그램(클로드 다리)이 꺼져 있습니다. 이 맥에서 Claude Code를 찾지 못했거나, 결 앱을 실행한 뒤에 설치한 경우입니다. 아래 순서대로 설치하고 결 앱을 다시 실행해 주세요.', step: 'install' };
+  if (s.old) return { tone: 'bad', text: '클로드 연결 프로그램(클로드 다리)이 이전 버전으로 실행되고 있어 상태를 확인하지 못했습니다. 결 앱을 완전히 종료한 뒤 다시 실행해 주세요.', step: 'restart' };
   if (!s.found || (t && t.found === false)) return { tone: 'bad', text: '이 맥에 Claude Code가 설치되어 있지 않습니다. 아래 순서대로 설치해 주세요.', step: 'install' };
   const ver = s.version ? `(${s.version})` : '';
-  if (!t) return { tone: 'idle', text: `Claude Code가 설치되어 있습니다${ver}. 연결 시험을 눌러 실제로 답하는지 확인해 주세요.`, step: 'test' };
+  if (!t) return { tone: 'idle', text: `Claude Code가 설치되어 있습니다${ver}. 연결 테스트를 눌러 실제로 답하는지 확인해 주세요.`, step: 'test' };
   if (t.ok) return { tone: 'ok', text: `연결되었습니다. Claude Code가 설치되어 있고${ver} 클로드가 답했습니다.`, step: 'done' };
   if (t.login) return { tone: 'bad', text: '설치는 되어 있지만 로그인되어 있지 않습니다. 터미널에서 claude를 실행해 로그인해 주세요.', step: 'login' };
   return { tone: 'bad', text: `Claude Code가 답하지 못했습니다.${t.detail ? ` 받은 내용: ${t.detail}` : ''}`, step: 'test' };
