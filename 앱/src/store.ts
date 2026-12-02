@@ -266,7 +266,7 @@ function stampDone(o: Rec, n: Rec): Rec {
 }
 export function patchRec(id: string, d: RecInput, opts: { undo?: boolean } = {}) {
   const o = S.recs.get(id); if (!o) return;
-  const n: Rec = stampDone(o, { ...o, ...(d.title !== undefined ? { title: d.title } : {}), ...(d.body !== undefined ? { body: d.body } : {}), ...(d.photos ? { photos: d.photos } : {}), props: d.props ? { ...o.props, ...d.props } : o.props, updatedAt: Date.now() });
+  const n: Rec = stampDone(o, { ...o, ...(d.title !== undefined ? { title: d.title } : {}), ...(d.body !== undefined ? { body: d.body } : {}), ...(d.photos ? { photos: d.photos } : {}), ...(d.space ? { space: d.space } : {}), props: d.props ? { ...o.props, ...d.props } : o.props, updatedAt: Date.now() });
   S.recs.set(id, n); persist(n);
   const ex = follow(o, n);
   // 반복 할 일의 다음 할 일이 생기거나 지워졌으면 실행 취소를 늘 남긴다(한 번에 둘 다 돌아간다)

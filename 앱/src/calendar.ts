@@ -27,6 +27,10 @@ export interface CalIndex { byDay: Map<string, CalItem[]>; spans: CalItem[] }
 
 // 일정(event, 2026-12-01)은 두 공간 모두 맨 앞이고, 메뉴에서 꺼 두었어도 캘린더에는 보인다(만들 수도 있다)
 const EV_SRC: CalSrc = { id: 'event', name: '일정', hue: 262, def: true, kind: 'event' };
+// 개인 일정과 업무 일정의 색 구분(2026-12-03, 사용자 요청): 업무 공간이 있으면 두 공간의 캘린더가 일정을 모두 보이고, 기록의 space에 따라 출처를 나눠 색을 달리한다.
+// 구분은 기록 창의 「구분」에서 바꾼다(기록의 space를 고친다). 업무 공간이 없으면 예전처럼 일정 하나다
+export const WEV_SRC: CalSrc = { id: 'wevent', name: '업무 일정', hue: 190, def: true, kind: 'event' };
+export const isEventSrc = (src: string): boolean => src === 'event' || src === 'wevent';
 const HOME: CalSrc[] = [EV_SRC,
   { id: 'todo', name: '할 일', hue: 240, def: true, kind: 'todo' }, { id: 'focus', name: '핵심과 블록', hue: 22, def: true, kind: 'focus' },
   { id: 'diary', name: '일기', hue: 48, def: true, kind: 'diary' }, { id: 'trip', name: '여행', hue: 345, def: true, kind: 'trip' },
@@ -53,7 +57,8 @@ const recSpace = (r: Rec): Space => r.space === 'work' ? 'work' : 'home';
 
 // 보일 종류의 목록. shown: 그 종류가 메뉴에 보이는지(꺼 둔 종류는 내지 않는다), hueOf: 다른 종류의 색상, gcal: 구글 캘린더 일정을 보일지(설정에서 켰을 때)
 export function calSources(space: Space, kinds: Kind[], shown: (id: string) => boolean, o: { gcal: boolean; hueOf?: (k: Kind) => number }): CalSrc[] {
-  const has = new Map(kinds.filter(k => !k.hidden).map(k => [k.id, k])), base = (space === 'work' ? WORK : HOME).filter(s => !s.kind || (has.has(s.kind) && (s.kind === 'event' || shown(s.kind))));
+  const has = new Map(kinds.filter(k => !k.hidden).map(k => [k.id, k])), two = kinds.some(k => k.space === 'work' && !k.hidden);
+  const base = (space === 'work' ? WORK : HOME).flatMap(s => s !== EV_SRC || !two ? [s] : space === 'work' ? [WEV_SRC, { ...EV_SRC, name: '개인 일정' }] : [{ ...EV_SRC, name: '개인 일정' }, WEV_SRC]).filter(s => !s.kind || (has.has(s.kind) && (s.kind === 'event' || shown(s.kind))));
   const extra = kinds.filter(k => !k.hidden && !k.sub && !NOT_CAL.includes(k.id) && !COVERED[space].has(k.id) && inSpace(k, space) && shown(k.id) && dateProp(k))
     .map(k => ({ id: 'k:' + k.id, name: k.name, hue: o.hueOf?.(k) ?? 48, def: false, kind: k.id }));
   // 업무 공간에서는 개인 쪽 종류(할 일, 일기 따위)를 내지 않는다. 회의록은 개인 공간에서는 다른 종류로 켤 수 있다
@@ -78,7 +83,7 @@ export function itemsOf(r: Rec, k: Kind, space: Space): CalItem[] {
     return isDay(P[a]) ? one(src, P[a], { dateKey: a, ...(only ? { tag: only[0] } : {}), ...x }) : one(src, P[b], { dateKey: b, ...(only ? { tag: only[1] } : {}), ...x });
   };
   if (r.kind === 'chore') return [];
-  if (r.kind === 'event') { if (recSpace(r) !== space) return []; const s = parseSlot(String(P.slot || '')); return one('event', P.date, s ? { time: [s.from, s.to] } : {}); }
+  if (r.kind === 'event') { const s = parseSlot(String(P.slot || '')); return one(recSpace(r) === 'work' ? 'wevent' : 'event', P.date, s ? { time: [s.from, s.to] } : {}); } // 두 공간의 일정을 모두 낸다. 업무 공간이 없으면 업무 일정의 출처가 없어 보이지 않는다
   if (space === 'home' && r.kind === 'todo') return one('todo', P.date, { tag: '기한', done: isDone(k, r) });
   if (space === 'home' && r.kind === 'diary') return one('diary', P.date);
   if (space === 'home' && r.kind === 'trip') return span('trip', 'date', 'end');
@@ -200,7 +205,7 @@ export function timeRange(items: CalItem[], now?: number | null): { from: number
   return { from: Math.max(0, from), to: Math.min(1440, to) };
 }
 // 시간표에서 옮기거나 길이를 바꿀 수 있는 것: 일정, 핵심과 블록, 시간이 있는 회의록. 구글 캘린더 일정은 옮기지 못한다
-export const timeMovable = (it: CalItem): boolean => !it.fixed && !!it.id && isTimed(it) && (it.src === 'event' || it.src === 'focus' || it.src === 'meeting');
+export const timeMovable = (it: CalItem): boolean => !it.fixed && !!it.id && isTimed(it) && (isEventSrc(it.src) || it.src === 'focus' || it.src === 'meeting');
 // 시간표에서 옮기거나 길이를 바꿀 때 기록에 적을 값. 핵심 3가지는 주간 일정표와 같은 검사(moveCheck)와 값(시간대와 예상 시간)
 export function timePlan(it: CalItem, day: string, span: { from: number; to: number }, r: Rec | undefined, ctx: { today: string; focus: Rec[] }): { props: Record<string, any>; body?: string } | { error: string } | null {
   if (!timeMovable(it) || !r || r.deleted) return { error: '이 일정은 옮길 수 없습니다' };

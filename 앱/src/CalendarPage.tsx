@@ -5,6 +5,7 @@
 // 주와 일 보기: 시간표(CalTime.tsx의 TimeGrid). 아이폰 폭의 월 보기는 칸에 점만 찍고 아래에 고른 날의 목록, 주 보기는 요일 막대와 하루 시간표.
 // 구글 캘린더: 머리 줄의 「구글 캘린더」 버튼이 창(GcalPanel)을 연다(불러오기와 보내기 스위치, 지금 불러오기, 마지막으로 불러온 때). 스위치는 설정 화면과 같은 값이고 둘 다 기본 꺼짐이다.
 // 불러오기는 「지금 불러오기」나 「구글 캘린더 다시 불러오기」를 누를 때만 한다(켜자마자, 자동으로 되풀이해 불러오지 않는다). 샘플은 예시만 보인다.
+import { isEventSrc } from './calendar';
 import { useEffect, useRef, useState } from 'react';
 import { fmt, josa, Kind, today, wday } from './model';
 import { addDays } from './chores';
@@ -211,7 +212,7 @@ function DayList({ day, items, hue, srcs, space, hol, onItem, onEvent, onOther }
   return <section className="cv-list" aria-label={`${fmt(day)} ${wday(day)}요일 기록`}>
     <div className="cv-lh"><b {...(day === T ? { 'data-today': '' } : {})}>{fmt(day)} {wday(day)}요일{day === T ? ', 오늘' : ''}</b><small>{hol ? `${hol}, ` : ''}{items.length}건</small></div>
     {items.length ? items.map(it => { const r = it.id ? S.recs.get(it.id) : undefined, name = it.src === 'gcal' ? '구글 캘린더' : srcs.find(s => s.id === it.src)?.name || '';
-      const sub = [name, it.src === 'event' ? '' : it.tag, it.time ? slotText(it.time[0], it.time[1]) : it.allDay ? '종일' : '', it.from !== it.to ? `${fmt(it.from)}부터 ${fmt(it.to)}까지` : '', it.src === 'event' && r?.props.place ? r.props.place : '', it.sub, it.done ? '완료' : ''].filter(Boolean).join(', ');
+      const sub = [name, isEventSrc(it.src) ? '' : it.tag, it.time ? slotText(it.time[0], it.time[1]) : it.allDay ? '종일' : '', it.from !== it.to ? `${fmt(it.from)}부터 ${fmt(it.to)}까지` : '', it.src === 'event' && r?.props.place ? r.props.place : '', it.sub, it.done ? '완료' : ''].filter(Boolean).join(', ');
       return <div key={it.key} className="cv-row" style={{ '--th': hue.get(it.src) ?? 48 } as any} {...(it.src === 'gcal' ? { 'data-cal': '' } : {})} {...(it.done ? { 'data-done': '' } : {})}>
         <button type="button" className="o" onClick={e => onItem(it, e.currentTarget)}><i className="cv-dot" /><span><b>{it.title}</b><small>{sub}</small></span></button>
         {send && r && sendKind(r) ? <SendButton rec={r} day={it.from === it.to ? day : it.from} time={it.time || null} cls="btn sm q" icon /> : null}</div>; })

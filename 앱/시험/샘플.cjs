@@ -91,14 +91,14 @@ const page = () => `<!doctype html><html><head><meta charset="utf-8"><meta name=
         const lab = await ev(() => document.querySelector('.cv-tb')?.getAttribute('aria-label') || ''); if (!/2027년 1월/.test(lab)) cbad('화살표와 Enter로 다음 달로 가지 않습니다 ' + lab);
         await ev(() => [...document.querySelectorAll('.cv-nav .btn')].find(e => e.textContent === '오늘')?.click()); await p.waitForTimeout(300);
         await ev(() => [...document.querySelectorAll('.head .seg button')].find(e => e.textContent === '주')?.click()); await p.waitForTimeout(600);
-        const tq = await ev(() => ({ cols: document.querySelectorAll('.tq-col').length, strip: document.querySelectorAll('.cv-strip button').length, ev: [...document.querySelectorAll('.tq-b')].some(e => /^일정: 지어낸 저녁 약속/.test(e.getAttribute('aria-label') || '')), cal: document.querySelectorAll('.tq-b[data-cal]').length }));
+        const tq = await ev(() => ({ cols: document.querySelectorAll('.tq-col').length, strip: document.querySelectorAll('.cv-strip button').length, ev: [...document.querySelectorAll('.tq-b')].some(e => /^(개인 |업무 )?일정: 지어낸 저녁 약속/.test(e.getAttribute('aria-label') || '')), cal: document.querySelectorAll('.tq-b[data-cal]').length }));
         if ((narrow ? tq.strip !== 7 || tq.cols !== 1 : tq.cols !== 7) || !tq.ev || !tq.cal) cbad('주 시간표가 다릅니다 ' + JSON.stringify(tq));
         const at = await ev(() => { const col = document.querySelector('.tq-col[data-today]') || document.querySelector('.tq-col'), l = [...document.querySelectorAll('.tq-hours span')].find(x => x.textContent === '17시'); if (!col || !l) return null; l.scrollIntoView({ block: 'center' }); return true; });
         const pt = at && await ev(() => { const col = document.querySelector('.tq-col[data-today]') || document.querySelector('.tq-col'), l = [...document.querySelectorAll('.tq-hours span')].find(x => x.textContent === '17시'), c = col.getBoundingClientRect(), b = l.getBoundingClientRect(); return { x: c.left + c.width / 2, y: b.top + b.height / 2 + 2 }; });
         if (!pt) cbad('17시 자리를 찾지 못했습니다'); else { await p.mouse.click(pt.x, pt.y); await p.waitForTimeout(500); }
         if (!(await p.$('.ne'))) cbad('빈 시간을 눌러도 새 일정 창이 열리지 않습니다');
         else { await p.keyboard.type('샘플 시험 일정'); await ev(() => document.querySelector('.ne .btn.p')?.click()); await p.waitForTimeout(500);
-          const made = () => ev(() => [...document.querySelectorAll('.tq-b')].some(e => /^일정: 샘플 시험 일정, .* 17:00~18:00/.test(e.getAttribute('aria-label') || '')));
+          const made = () => ev(() => [...document.querySelectorAll('.tq-b')].some(e => /^(개인 |업무 )?일정: 샘플 시험 일정, .* 17:00~18:00/.test(e.getAttribute('aria-label') || '')));
           if (!(await made())) cbad('저장한 일정이 17시 블록으로 보이지 않습니다');
           await ev(() => [...document.querySelectorAll('.toast button')].find(e => e.textContent.includes('실행 취소'))?.click()); await p.waitForTimeout(400);
           if (await made()) cbad('실행 취소해도 일정 블록이 남아 있습니다'); }

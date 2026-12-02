@@ -3246,9 +3246,10 @@ describe('캘린더 화면: 보일 종류와 날짜별 색인', () => {
   const kl = [...allKinds.values()], all = () => true;
   it('공간마다 보일 종류가 다르고, 메뉴에서 꺼 둔 종류와 다른 공간의 종류는 내지 않는다', () => {
     const home = calSources('home', kl, all, { gcal: false }).map(s => s.id), work = calSources('work', kl, all, { gcal: true }).map(s => s.id);
-    expect(home.slice(0, 7)).toEqual(['event', 'todo', 'focus', 'diary', 'trip', 'chore', 'money']);
+    expect(home.slice(0, 8)).toEqual(['event', 'wevent', 'todo', 'focus', 'diary', 'trip', 'chore', 'money']); // 업무 공간이 있으면 개인 일정과 업무 일정을 나눠 낸다(색 구분)
+    expect(calSources('home', kl.filter(k => k.space !== 'work'), all, { gcal: false }).map(s => s.id).slice(0, 2)).toEqual(['event', 'todo']); expect(calSources('home', kl, all, { gcal: false })[0].name).toBe('개인 일정');
     expect(home).toContain('k:movie'); expect(home).toContain('k:meeting'); expect(home).not.toContain('k:wtask'); expect(home).not.toContain('k:ask'); expect(home).not.toContain('k:inbox'); expect(home).not.toContain('gcal');
-    expect(work.slice(0, 7)).toEqual(['event', 'wtask', 'wait', 'pack', 'wproject', 'meeting', 'focus']); expect(work).toContain('k:wdecision'); expect(work).not.toContain('k:diary'); expect(work[work.length - 1]).toBe('gcal');
+    expect(work.slice(0, 8)).toEqual(['wevent', 'event', 'wtask', 'wait', 'pack', 'wproject', 'meeting', 'focus']); expect(work).toContain('k:wdecision'); expect(work).not.toContain('k:diary'); expect(work[work.length - 1]).toBe('gcal');
     expect(calSources('home', kl, id => id !== 'trip' && id !== 'movie', { gcal: false }).map(s => s.id)).not.toContain('trip');
     const src = calSources('home', kl, all, { gcal: true }), on = srcOn(src, {});
     expect(on.has('todo') && on.has('gcal') && !on.has('money') && !on.has('k:movie')).toBe(true); // 가계부와 다른 종류는 처음에 꺼져 있다
@@ -3480,12 +3481,15 @@ describe('일정 종류: 빠른 입력의 날짜와 시간, 새 일정의 값, �
     expect(sendable(made)).toBe(false); expect(sendKind(made)).toBe(false); // 가져온 일정은 구글 캘린더로 되돌려 보내지 않는다
     expect(sendDraft(rec({ kind: 'event', title: '치과', props: { date: '2026-12-05', slot: '14:00~15:00', place: '동네 치과' } }))).toEqual({ title: '치과', date: '2026-12-05', from: '14:00', to: '15:00', place: '동네 치과' });
   });
-  it('일정은 캘린더에 기본으로 보이고(메뉴에서 꺼 두어도) 만든 공간의 캘린더에만 놓인다', () => {
+  it('일정은 캘린더에 기본으로 보이고(메뉴에서 꺼 두어도), 두 공간의 일정이 출처를 달리해 함께 놓인다', () => {
     const kl = [...allKinds.values()], src = calSources('home', kl, id => id !== 'event', { gcal: false });
-    expect(src[0].id).toBe('event'); expect(srcOn(src, {}).has('event')).toBe(true);
+    expect(src[0].id).toBe('event'); expect(srcOn(src, {}).has('event')).toBe(true); expect(srcOn(src, {}).has('wevent')).toBe(true);
     const h = rec({ id: 'h', kind: 'event', props: { date: T, slot: '10:00~11:00' } }), w = rec({ id: 'w', kind: 'event', space: 'work', props: { date: T, slot: null } });
-    expect(calIndex([h, w], allKinds, 'home').byDay.get(T)!.map(x => [x.id, x.time?.join('-')])).toEqual([['h', '600-660']]);
-    expect(calIndex([h, w], allKinds, 'work').byDay.get(T)!.map(x => x.id)).toEqual(['w']);
+    for (const sp of ['home', 'work'] as const) expect(calIndex([h, w], allKinds, sp).byDay.get(T)!.map(x => [x.id, x.src, x.time?.join('-')]).sort()).toEqual([['h', 'event', '600-660'], ['w', 'wevent', undefined]]); // 색은 출처로 나뉜다(개인 일정, 업무 일정)
+    // 업무 공간이 없으면 출처는 일정 하나이고, 켜 둔 출처에 없는 업무 일정은 그날 칸에 나오지 않는다
+    const one = calSources('home', kl.filter(k => k.space !== 'work'), () => true, { gcal: false }), ix = calIndex([h, w], allKinds, 'home');
+    expect(one.filter(s => s.kind === 'event').map(s => [s.id, s.name])).toEqual([['event', '일정']]); expect(dayItems(T, ix, new Map(), srcOn(one, {})).map(x => x.id)).toEqual(["h"]);
+    expect(timeMovable({ key: 'k', src: 'wevent', id: 'w', title: '', from: T, to: T, time: [600, 660] })).toBe(true);
   });
 });
 describe('캘린더의 주와 일 시간표', () => {

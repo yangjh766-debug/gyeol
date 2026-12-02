@@ -16,7 +16,7 @@ describe('입력 다듬기: 대상과 보낼 것', () => {
   it('다듬을 속성의 값만 받고 너무 짧은 글은 받지 않는다', () => {
     expect(tidyProps(todo).map(p => p.key)).not.toContain('imp'); // 체크는 건드리지 않는다
     const s = cleanSnap({ title: ' 청모 ', body: '', raw, props: { date: '2026-12-03', people: ['가나', 3], 없는칸: '값', cap: 'x' } }, ev);
-    expect(s).toEqual({ kind: 'event', title: '청모', body: '', props: { date: '2026-12-03', people: ['가나'] }, raw });
+    expect(s).toEqual({ kind: 'event', title: '청모', body: '', props: { date: '2026-12-03', people: ['가나'] }, raw, space: 'home' });
     expect(cleanSnap({ title: '가', raw: '' }, ev)).toBeNull(); expect(cleanSnap({ title: '점심 국밥 9000원' }, kinds.get('money'))).toBeNull();
   });
   it('지시문에 원문, 지금 값, 속성 목록, 답의 모양을 넣는다', () => {
@@ -56,6 +56,14 @@ describe('입력 다듬기: 기록에 입히기', () => {
     expect(tidyApply(rec(s.title, { ...s.props, place: null }), s, patch)).toEqual(patch);
     expect(tidyApply(rec('내가 고친 제목', { ...s.props, people: ['직접 고침'], place: '' }), s, patch)).toEqual({ props: { place: '여의도' } });
     expect(tidyEmpty(tidyApply(rec('내가 고친 제목', { ...s.props, people: [], place: '다른 곳' }), s, patch))).toBe(true);
+  });
+  it('일정의 구분: 업무 공간이 있을 때만 받고, 그사이 사용자가 바꿨으면 두고, 알림에 적는다', () => {
+    const s = { ...snap(), space: 'home' as const };
+    expect(checkTidy(ev, s, { 구분: '업무' }, [], true)).toEqual({ props: {}, space: 'work' }); expect(tidyEmpty(checkTidy(ev, s, { 구분: '업무' }))).toBe(true);
+    expect(tidyEmpty(checkTidy(ev, s, { 구분: '개인' }, [], true))).toBe(true); expect(tidyEmpty(checkTidy(ev, s, { 구분: '모름' }, [], true))).toBe(true); expect(tidyEmpty(checkTidy(todo, { ...s, kind: 'todo' }, { 구분: '업무' }, [], true))).toBe(true);
+    expect(tidyPrompt(ev, s, { today: '2026-12-03', tags: [], names: [], two: true })).toContain('- 구분: 개인'); expect(tidyPrompt(ev, s, { today: '2026-12-03', tags: [], names: [] })).not.toContain('구분');
+    expect(tidyApply(rec(s.title, s.props), s, { props: {}, space: 'work' })).toEqual({ props: {}, space: 'work' }); expect(tidyEmpty(tidyApply({ ...rec(s.title, s.props), space: 'work' }, s, { props: {}, space: 'work' }))).toBe(true);
+    expect(tidyReport(ev, { props: {}, space: 'work' })).toBe('클로드가 다듬었습니다: 구분 업무'); expect(cleanSnap({ title: '거래처 점심 약속', space: 'work' }, ev)?.space).toBe('work'); expect(cleanSnap({ title: '보고서 초안 보내기' }, todo)).not.toHaveProperty('space');
   });
   it('무엇을 다듬었는지 한 문장으로', () => { expect(tidyReport(ev, patch)).toBe('클로드가 다듬었습니다: 제목, 만난 사람 2개, 장소 여의도'); });
 });

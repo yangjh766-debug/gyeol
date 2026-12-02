@@ -182,13 +182,14 @@ export function OntologyPage() {
   const v = useV(), [tb, setTb0] = useState(() => recall<boolean>('onto-sub', true)), setTb = (x: boolean) => { remember('onto-sub', x); setTb0(x); };
   const isSubK = (id: string) => !!S.kinds.get(id)?.sub, anySub = useMemo(() => relationsNow().edges.some(e => isSubK(e.from) || isSubK(e.to)), [v]);
   const d = useMemo(() => {
-    const ni = namesNow(), edges = [...relationsNow().edges, ...nameEdges(ni)].filter(e => kindOn(e.from) && (e.to === PERSON || e.to === PLACE || kindOn(e.to)) && (tb || (!isSubK(e.from) && !isSubK(e.to))));
+    // 클로드 요청은 그림과 표에서 뺀다(2026-12-03, 사용자 지적): 요청과 그 대상의 관계는 클로드에게 시킨 일의 기록일 뿐 기록 사이의 뜻 있는 관계가 아니고, 건수가 많아 그림의 가운데를 차지했다
+    const ni = namesNow(), edges = [...relationsNow().edges, ...nameEdges(ni)].filter(e => e.from !== 'ask' && e.to !== 'ask' && kindOn(e.from) && (e.to === PERSON || e.to === PLACE || kindOn(e.to)) && (tb || (!isSubK(e.from) && !isSubK(e.to))));
     const ids = new Set<string>(); for (const e of edges) { ids.add(e.from); ids.add(e.to); }
     const free = (m: Map<string, Entity>) => [...m.values()].filter(e => !e.rec).length; // 기록이 있는 이름은 사람 기록과 장소 기록의 점으로 센다
     const count = (id: string) => id === PERSON ? free(ni.people) : id === PLACE ? free(ni.places) : recsOf(id).length;
     const nodes: ONode[] = [...ids].map(id => ({ id, name: kname(id), n: count(id), pseudo: id.startsWith('@'), sub: isSubK(id) }));
     const lines = new Map<string, OLine>(); for (const e of edges) { const [a, b] = [e.from, e.to].sort(), k = a + '|' + b; let l = lines.get(k); if (!l) lines.set(k, l = { a, b, n: 0, edges: [] }); l.n += e.n; l.edges.push(e); }
-    const iso = [...S.kinds.values()].filter(k => kindOn(k.id) && !k.sub && !ids.has(k.id) && k.id !== 'stress' && recsOf(k.id).length).map(k => k.name);
+    const iso = [...S.kinds.values()].filter(k => kindOn(k.id) && !k.sub && !ids.has(k.id) && k.id !== 'stress' && k.id !== 'ask' && recsOf(k.id).length).map(k => k.name);
     return { nodes, lines: [...lines.values()], edges, iso, total: edges.reduce((s, e) => s + e.n, 0), types: new Set(edges.map(e => e.type)).size };
   }, [v, tb]);
   return <>

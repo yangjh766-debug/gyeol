@@ -12,12 +12,12 @@ export const tidyOn = (): boolean => !SAMPLE && S.settings.auto?.tidy === true &
 export function tidySoon(id: string, raw: string) {
   if (!tidyOn() || going.has(id)) return;
   const r = S.recs.get(id), k = r ? S.kinds.get(r.kind) : undefined; if (!r || !k || !tidyKindOk(k) || r.props[TIDY_KEY]) return;
-  const snap = cleanSnap({ title: r.title, body: r.body, props: r.props, raw }, k); if (!snap) return;
+  const snap = cleanSnap({ title: r.title, body: r.body, props: r.props, raw, space: r.space }, k); if (!snap) return;
   going.add(id);
   post('/api/tidy', { id, ...snap }).then(j => {
     const cur = S.recs.get(id); if (!j?.patch || !cur || cur.deleted) return;
     const p = tidyApply(cur, snap, j.patch); if (tidyEmpty(p)) return;
-    patchRec(id, { ...(p.title != null ? { title: p.title } : {}), props: { ...p.props, [TIDY_KEY]: { at: Date.now(), raw: snap.raw.slice(0, 300) } } }, { undo: true });
+    patchRec(id, { ...(p.title != null ? { title: p.title } : {}), ...(p.space ? { space: p.space } : {}), props: { ...p.props, [TIDY_KEY]: { at: Date.now(), raw: snap.raw.slice(0, 300) } } }, { undo: true });
     showToast(tidyReport(k, p), true);
   }).catch((e: any) => { if (/다리/.test(String(e?.message || ''))) showToast(String(e.message)); }).finally(() => going.delete(id));
 }
