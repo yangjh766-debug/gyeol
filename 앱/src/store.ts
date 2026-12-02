@@ -28,6 +28,7 @@ import { nextNote, repeatFollow } from './repeat';
 import { cascadeIds, ChildIndex, childIndex, foldRows, PARENT, rowCount, rowsIn, tableIds, TABLES } from './rectable';
 import { PullState, pullStateOf } from './pull';
 import { dirOptions, DocsState, docsStateOf, DocStats, docStats, FILE_KIND } from './docs';
+import { SweepState, sweepStateOf, tagInbox as tagInboxOf } from './sweep';
 
 export type { Settings };
 export const S = {
@@ -86,6 +87,9 @@ export const sugCtx = (): SugCtx => { const ni = namesNow(), ix = relationsNow()
 // 결재함에 올릴 관계 제안: 기록의 숨은 값(sug)에 둔 것 가운데 아직 열려 있는 것
 let qv = -1, qs: { rec: Rec; sugs: OpenSug[] }[] = [];
 export const sugInbox = (): { rec: Rec; sugs: OpenSug[] }[] => { derive(); if (qv !== version) { qv = version; const has = all.filter(r => Array.isArray(r.props.sug) && r.props.sug.length); qs = has.length ? allSugs(has, sugCtx(), false) : []; } return qs; };
+// 결재함에 올릴 태그 제안(sweep.ts): 주기 정리가 기록의 숨은 값(tagSug)에 둔 것 가운데 아직 열려 있는 것. 판마다 한 번 만든다
+let tqv = -1, tq: { rec: Rec; tags: string[] }[] = [];
+export const tagInbox = (): { rec: Rec; tags: string[] }[] => { derive(); if (tqv !== version) { tqv = version; tq = tagInboxOf(all, S.kinds); } return tq; };
 // 지식 표의 줄(knowledge.ts): 메모, 스크랩, 자료실, 책에 연결 수와 메모로 옮김 따위를 계산해 넣은 사본. 판마다(날이 바뀌어도) 한 번만 만들고, 값이 그대로인 줄은 앞 판의 객체를 그대로 쓴다
 let kv = -1, kday = '', krows: Rec[] = [], kcache: KnowCache | undefined;
 export const knowNow = (): Rec[] => {
@@ -162,8 +166,13 @@ export function setDocsState(d: unknown, keep = true) { const s = docsStateOf(d)
 // 문서 수, 규칙 단계까지 읽은 수, 클로드가 읽은 수 따위. 판마다 한 번 센다
 let dsv = -1, dstats: DocStats = { docs: 0, read: 0, claude: 0, todo: 0, redo: 0, gone: 0, nameOnly: 0 };
 export const docStatsNow = (): DocStats => { derive(); if (dsv !== version) { dsv = version; dstats = docStats(byKind.get(FILE_KIND) || []); } return dstats; };
+// 주기 정리의 상태(sweep.ts): 마지막으로 돈 때와 결과 한 문장, 건수. 서버가 pull 문서(id는 sweep)로 적은 것을 동기화로 받아 기기에 둔다(기기에서는 고치지 않는다)
+let swstate: SweepState | null = null;
+export const sweepNow = (): SweepState | null => swstate;
+export function setSweepState(d: unknown, keep = true) { const s = sweepStateOf(d); if (!s || (swstate && swstate.updatedAt > s.updatedAt)) return; swstate = s; if (keep) db.put('meta', s, 'sweepstate').catch(() => {}); bump(); }
 export function setPull(d: unknown, keep = true) {
   if ((d as any)?.id === 'docs') return setDocsState(d, keep);
+  if ((d as any)?.id === 'sweep') return setSweepState(d, keep);
   const s = pullStateOf(d), old = s ? pulls.get(s.id) : null; if (!s || (old && old.updatedAt > s.updatedAt)) return;
   pulls.set(s.id, s); if (keep) db.put('meta', [...pulls.values()], 'pull').catch(() => {});
   bump();
@@ -190,6 +199,7 @@ export async function init() {
   for (const d of Array.isArray(days) ? days : []) { const a = agendaOf(d); if (a) agendas.set(a.date, a); }
   for (const d of Array.isArray(pl) ? pl : []) { const x = pullStateOf(d); if (x) pulls.set(x.id, x); }
   dstate = docsStateOf(await db.get<unknown>('meta', 'docstate').catch(() => null));
+  swstate = sweepStateOf(await db.get<unknown>('meta', 'sweepstate').catch(() => null));
   const defs = builtinKinds();
   for (const k of defs) S.kinds.set(k.id, k);
   // 업무 공간의 종류는 만든 차례(업무, 프로젝트, 회사, 결정 기록)로 둔다. 기기 저장소는 id 순서로 돌려주므로 다시 열 때마다 메뉴 순서가 뒤집히지 않게 맞춘다

@@ -25,6 +25,8 @@ if (ok) {
   console.log('\n=== 끌어오기.mjs ==='); if (!run('node', [join(here, '끌어오기.mjs')])) ok = false;
   // 폴더의 문서 넣기: 임시 폴더에 지어낸 문서를 만들어 시험용 다리가 읽게 한다(실제 폴더와 구독 사용량을 쓰지 않는다)
   console.log('\n=== 문서넣기.mjs ==='); if (!run('node', [join(here, '문서넣기.mjs')])) ok = false;
+  // 주기 정리: 다리 자리의 중계가 클로드의 답을 흉내 낸다(실제 기록과 구독 사용량을 쓰지 않는다)
+  console.log('\n=== 주기정리.mjs ==='); if (!run('node', [join(here, '주기정리.mjs')])) ok = false;
 }
 spawnSync('node', [join(app, '도구', '문구검토.mjs')], { stdio: 'inherit' }); // 코덱스가 검토하지 않은 화면 문구가 있으면 알려 준다
 console.log(ok ? '\n전체 시험 통과' : '\n실패한 시험이 있습니다');

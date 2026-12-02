@@ -12,6 +12,7 @@ import { addPropTo, newKey, withTemplate } from './schema';
 import { BulkBar, CsvImport, downloadCsv, KindMore, MoreItem, TplPanel } from './KindTools';
 import { IngestPanel } from './IngestViews';
 import { autoLenses, checkLens, Lens, lensExamples, lensParts, ParsedLens, parseLens, sameLens } from './lens';
+import { RES_CANT, RES_KEY } from './askres';
 import { looksLikeRollup, ParsedRollups, parseRollups, rollupText } from './rollup';
 import { addRec, addRow, allRecs, childrenNow, rowsOf, dateEnv, editKind, kindList, knowNow, recsOf, relLook, removeWhere, rollupsOf, rowTotal, S, saveKind, saveSettings, showToast, useV } from './store';
 import { KNOW_HIDE, KNOW_ID, KNOW_LENSES, KNOW_NAME, knowEditable, knowPatch, knowProps, ownKey } from './knowledge';
@@ -174,6 +175,8 @@ export function KindPage({ id }: { id: string }) {
   // 이 화면이 따르는 방법의 이름(매트릭스 보기, 메모, 수신함)
   const method = st.view === 'quad' ? 'eisenhower' as const : id === 'note' ? 'zettel' as const : id === 'inbox' ? 'gtdIn' as const : null;
   const lzOn = id !== 'ask' && id !== 'stress' && id !== 'inbox' && !sub, barOn = !own || id === 'inbox';
+  // 클로드 요청: 도구가 없어 하지 못한 요청(결과가 할 수 없음, askres.ts)만 모아 보는 버튼. 완료로 닫힌 요청이라 완료를 숨기는 필터 대신 이 조건 하나만 건다. 다시 누르면 완료를 숨긴 처음 모습으로 돌아간다
+  const cantN = id === 'ask' ? base.reduce((n, r) => n + (r.props[RES_KEY] === RES_CANT ? 1 : 0), 0) : 0, cantOn = id === 'ask' && !!st && st.filters.length === 1 && st.filters[0].key === RES_KEY && st.filters[0].value === RES_CANT;
   const groupSel = !board && !special && groupable.length ? <Select cls="tool" prefix="그룹" label="그룹" value={st.group} none="없음" options={groupable.map(p => [p.key, p.name] as [string, string])} onChange={v => { upd({ group: v || '' }, true); if (narrow) setFform(false); }} /> : null;
   const filterForm = <FilterForm all={[...all, REL_PROP, ...(chk ? [CHK_PROP] : [])]} relOpts={() => relCandidates(base)} fk={fk} setFk={setFk} canOr={st.filters.length > 0} onAdd={(f, or) => { const fs = st!.filters; upd({ filters: or && fs.length ? [...fs.slice(0, -1), orGroup([fs[fs.length - 1], f])] : [...fs, f] }, true); setFform(false); }} onClose={() => setFform(false)} />;
   // 더보기 메뉴: 평소에는 숨어 있는 표의 도구
@@ -211,6 +214,7 @@ export function KindPage({ id }: { id: string }) {
           <button ref={fbtn} className="tool" aria-expanded={fform} onClick={() => { setFform(!fform); setWords(false); setHand(false); }}>필터</button>
           {id === 'inbox' ? handBtn : null}
           {archived && (!agg || know) ? <button className="tool" onClick={() => upd({ filters: [...st!.filters, { key: 'para', op: 'is', value: ARCHIVE }] }, true)}>보관한 기록 {archived.toLocaleString('ko-KR')}건 보기</button> : null}
+          {cantN || cantOn ? <button className={'tool' + (cantOn ? ' on' : '')} aria-pressed={cantOn} onClick={() => upd({ filters: cantOn ? [{ key: 'status', op: 'not', value: '@done' }] : [{ key: RES_KEY, op: 'is', value: RES_CANT }] }, true)}>할 수 없음 {cantN.toLocaleString('ko-KR')}건 보기</button> : null}
           {board && selects.length > 1 ? <Select cls="tool" prefix="칸 기준" label="칸 기준" value={boardBy?.key} options={selects.map(p => [p.key, p.name] as [string, string])} onChange={v => sub ? v && setSubTv({ by: v }) : upd({ boardBy: v || '' }, true)} /> : null}
           {!narrow && groupSel}
           <KindMore items={more} />

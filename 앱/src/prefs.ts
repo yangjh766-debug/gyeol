@@ -34,6 +34,7 @@ export interface Settings {
   spendRules?: SpendRule[];              // 가계부의 분류 규칙(2026-12-01): 가맹점 이름에 이 말이 들어 있으면 이 분류와 태그로. 카드 문자와 카드 내역 파일로 들어오는 지출에 쓴다
   fixed?: FixedCost[];                   // 고정 지출(fixed.ts): 매달 나가는 지출. 그 달의 예정으로만 보이고 지출 기록은 사용자가 누를 때만 만든다
   favs?: Fav[];                          // 즐겨찾기(fav.ts): 기록 안의 표(표 종류 id와 부모 기록 id)와 기록. 옆 메뉴와 더보기 맨 위에 이 차례로 보인다. 읽을 때는 favsOf를 거친다
+  sweep?: Partial<SweepSet>;             // 주기 정리(sweep.ts, 2026-12-02): 태그가 없거나 다른 기록과 이어지지 않은 기록을 한 주에 한 번 클로드가 읽어 태그와 관계를 제안하게 할지, 요일과 시각, 한 번에 읽을 건수. 기본은 꺼짐. 읽을 때는 아래 sweepOf를 거친다
   backup?: { photos?: boolean; icloud?: boolean }; // 자동 백업에 사진을 넣을지(photos), 완성된 백업 파일을 iCloud Drive 폴더에 복사할지(icloud). 둘 다 기본은 꺼짐이고, 복사는 맥의 다리(도구/백업.mjs)가 한다
 }
 // 카드 승인 문자 가져오기(cardsms.ts, pull.ts). on: 켬, senders: 읽을 번호(이 번호의 문자만 읽는다)와 이름과 예산에 넣을지, from: 처음 가져올 범위(on은 켠 날부터, month는 켠 날이 든 가계부의 한 달부터), onDay: 켠 날
@@ -56,6 +57,13 @@ export function docsOf(raw: unknown): DocsSet {
   const r = (raw && typeof raw === 'object' ? raw : {}) as any, folders: string[] = [];
   for (const x of Array.isArray(r.folders) ? r.folders : []) { const t = cleanRootText(x); if (t && !folders.includes(t) && folders.length < ROOT_MAX) folders.push(t); }
   return { on: r.on === true, folders, per: Math.max(8, Math.min(240, Math.round(Number(r.per) || 24))) };
+}
+// 주기 정리(sweep.ts). on: 한 주에 한 번 자동으로 돌릴지(기본 꺼짐. 클로드를 불러 구독 사용량을 쓴다), dow와 hour: 요일과 시각(기본 일요일 22시), per: 한 번에 읽을 건수(기본 30),
+// since: 켜거나 요일과 시각을 바꾼 때("YYYY-MM-DDTHH"). 그 뒤에 처음 오는 예정 시각부터 돈다(켜자마자 지난주의 것을 돌리지 않는다)
+export interface SweepSet { on: boolean; dow: number; hour: number; per: number; since: string }
+export function sweepOf(raw: unknown): SweepSet {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as any, dow = Number(r.dow);
+  return { on: r.on === true, dow: Number.isInteger(dow) && dow >= 0 && dow <= 6 ? dow : 0, hour: hour(r.hour, 22), per: Math.max(5, Math.min(100, Math.round(Number(r.per) || 30))), since: typeof r.since === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}$/.test(r.since) ? r.since : '' };
 }
 // 문자를 어느 날부터 가져올지: 켠 날부터, 또는 켠 날이 든 가계부의 한 달의 첫날부터. 켠 날이 적혀 있지 않으면 오늘부터(지난 문자를 한꺼번에 넣지 않는다)
 export function smsSince(s: SmsSet, monthStart: number, today: string): string { const day = s.onDay || today; return s.from === 'month' ? monthRange(periodOf(day, monthStart), monthStart)[0] : day; }
@@ -95,7 +103,7 @@ export interface Prefs {
   revisit: { perm: boolean; quiz: boolean; limit: number };
   alias: Record<string, string>;
   routines: Routine[]; fixed: FixedCost[]; spendRules: SpendRule[]; backup: { photos: boolean; icloud: boolean };
-  favs: Fav[];
+  favs: Fav[]; sweep: SweepSet;
 }
 const hour = (v: unknown, d: number) => { const n = Number(v); return v != null && v !== '' && Number.isInteger(n) && n >= 0 && n <= 23 ? n : d; };
 // 저장된 설정에서 빠진 값은 기본값으로, 범위를 벗어난 값은 가장 가까운 값으로 채운다
@@ -117,7 +125,7 @@ export function prefsOf(s: Partial<Settings> | null | undefined): Prefs {
     revisit: { perm: s?.revisit?.perm !== false, quiz: s?.revisit?.quiz !== false, limit: Math.max(1, Math.min(30, Math.round(Number(s?.revisit?.limit) || 5))) },
     alias: aliasOf(s?.alias),
     routines: routinesOf(s?.routines), fixed: fixedOf(s?.fixed), spendRules: spendRulesOf(s?.spendRules), backup: { photos: s?.backup?.photos === true, icloud: s?.backup?.icloud === true },
-    favs: favsOf(s?.favs),
+    favs: favsOf(s?.favs), sweep: sweepOf(s?.sweep),
   };
 }
 // 루틴과 고정 지출의 저장 값 검사: 모양이 맞는 것만, 글자는 줄이고 숫자는 범위 안으로
@@ -160,7 +168,7 @@ export function aliasOf(raw: unknown): Record<string, string> {
 }
 
 // 지금 할 자동화 일. 서버가 기록에서 뽑은 상태를 넘기면 켜고 끈 값과 실행 시각에 맞춰 할 일의 이름을 돌려준다
-export interface AutoState { hour: number; dow: number; quizToday: boolean; diaryToday: boolean; diaryAsked: boolean; reviewedLately: boolean; dinnerToday: boolean; cookReady: boolean; focusToday?: boolean; focusReady?: boolean; agendaToday?: boolean; agendaReady?: boolean; packDue?: boolean; docsDue?: boolean }
+export interface AutoState { hour: number; dow: number; quizToday: boolean; diaryToday: boolean; diaryAsked: boolean; reviewedLately: boolean; dinnerToday: boolean; cookReady: boolean; focusToday?: boolean; focusReady?: boolean; agendaToday?: boolean; agendaReady?: boolean; packDue?: boolean; docsDue?: boolean; sweepDue?: boolean }
 export function autoJobs(s: Partial<Settings> | null | undefined, st: AutoState): string[] {
   const p = prefsOf(s), on = (k: string) => s?.auto?.[k] !== false, due: string[] = [];
   // 카드 문자와 메모 앱 끌어오기: 설정에서 켰으면 다리가 물을 때마다(10분마다) 한다. 클로드를 부르지 않아 구독 사용량을 쓰지 않으므로 시각을 두지 않고, 클로드를 부르는 일에 밀리지 않게 맨 앞에 둔다
@@ -179,6 +187,8 @@ export function autoJobs(s: Partial<Settings> | null | undefined, st: AutoState)
   if (on('dinner') && st.hour >= p.times.dinner && p.cook.days.includes(st.dow) && !st.dinnerToday && st.cookReady) due.push('dinner');
   if (on('diary') && st.hour >= p.times.diary && !st.diaryToday && !st.diaryAsked) due.push('diary');
   if (on('review') && st.dow === p.times.reviewDow && st.hour >= p.times.review && !st.reviewedLately) due.push('review');
+  // 주기 정리(sweep.ts): 기본은 꺼짐이다(클로드를 불러 구독 사용량을 쓴다). 켜 두었고, 정한 요일과 시각이 지났고 그 주에 아직 돌지 않았을 때(sweepDue는 서버가 상태 문서로 판단한다) 한 주에 한 번. 급한 일이 아니라 맨 뒤에 둔다
+  if (p.sweep.on && st.sweepDue) due.push('sweep');
   return due;
 }
 // 자동화가 클로드에게 보내는 지시문. 일기 초안의 길이는 설정을 따른다

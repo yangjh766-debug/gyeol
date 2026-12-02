@@ -239,7 +239,8 @@
   .cv-wk{border-top:0;margin-bottom:var(--gp)}
   .cv-d{border-left:0;border-radius:14px;background:var(--surface-2)}
   .cv-d:hover{background:var(--surface-3)}
-  .cv-d[data-out]{background:color-mix(in oklab,var(--surface-2) 45%,transparent)}
+  .cv-d[data-sat]{background:color-mix(in oklab,var(--accent) 5%,var(--surface-2))} .cv-d[data-sun],.cv-d[data-red]{background:color-mix(in oklab,var(--bad) 5%,var(--surface-2))}
+  .cv-d[data-out]{background:transparent;box-shadow:inset 0 0 0 1px var(--line-2)}
   .cv-chip{border-color:transparent;background:var(--surface-2)}
   .cv-chip[aria-pressed="true"][data-cal]{background:var(--surface-3)}
   .cv-i:hover{background:var(--card)}

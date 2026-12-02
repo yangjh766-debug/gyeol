@@ -32,10 +32,12 @@ import { setOptions as setKindOptions, withOption as withKindOption } from '../s
 import { ruleFor as spendRuleFor } from '../src/cardfile';
 import { SPEND_RULE_MAX, SpendRule, spendRulesOf } from '../src/prefs';
 import { originBlock } from '../src/origin';
+import { askOutcome, RES_KEY } from '../src/askres';
 import { remindPlan, RemindRec, remindReport } from '../src/remind';
 import { cleanSmsList, RawSms } from '../src/cardsms';
 import { cleanNoteList } from '../src/notesdb';
 import { NOTE_QUIET_MS, notePlan, noteReport, SMS_BACK_MS, smsPlan, smsReport } from '../src/pull';
+import { checkSweep, slotKey, slotOpen, SWEEP_BATCH, SWEEP_QUIET_MS, sweepDue, sweepItems, sweepPrompt, sweepProps, sweepQueue, sweepReport, sweepSlot, sweepStateOf, usedTags } from '../src/sweep';
 import { checkDocRead, cleanRoots, cleanTexts, docId, docRec, docsPrompt, docsStateOf, docStats, FILE_KIND, FLINKS, goneRec, HEAD_CHARS, Listed, READ_BATCH, readFail, ReadItem, readPatch, readQueue, resolveLinks, SCAN_ROUND, SCAN_ROUND_AUTO, scanPlan, scanReport, srcOf, usedTopics } from '../src/docs';
 import { exportOntology } from '../src/docgraph';
 import { BATCH_MAX, EXPORT_FILES, FILES_MAX } from '../src/docfiles';
@@ -441,13 +443,13 @@ async function callTool(env: Env, name: string, a: any): Promise<ToolOut> {
 const bridgeUrl = (env: Env) => env.BRIDGE || 'http://127.0.0.1:8790';
 async function finishAsk(env: Env, id: string, ok: boolean, text: string) {
   const row = await env.DB.prepare("SELECT doc FROM docs WHERE type = 'rec' AND id = ?1").bind(id).first(); if (!row) return null;
-  // 확인 필요인지는 보고의 첫머리로 가린다. 꾸밈 기호가 붙거나 한자가 섞여도("確인 필요") 알아본다
-  const HEAD = /^[\s*#>_-]*(?:확인|確인|確認)\s*필요[\s*_]*[:：]?\s*/, r: Rec = JSON.parse(row.doc as string), now = Date.now();
+  // 확인 필요인지, 도구가 없어 할 수 없는 일이었는지는 보고의 첫머리로 가린다(askres.ts). 결과는 선택 속성 「결과」(res)에도 적는다
+  const r: Rec = JSON.parse(row.doc as string), now = Date.now();
   // 링크에서 레시피를 가져오는 일은 글에 기대지 않고 결과로도 판단한다: 끝난 뒤에도 레시피에 재료와 순서가 모두 없으면 확인 필요다
   let empty = false;
   if (r.props.auto === 'recipe-link' && r.props.targetId) { const t = await env.DB.prepare("SELECT doc FROM docs WHERE type = 'rec' AND id = ?1").bind(r.props.targetId).first(); if (t) { const d: Rec = JSON.parse(t.doc as string); empty = !String(d.props.ing || '').trim() && !d.body.trim(); } }
-  const need = !ok || empty || HEAD.test(text);
-  const n: Rec = { ...r, body: text.replace(HEAD, ''), props: { ...r.props, status: need ? '확인 필요' : '완료' }, updatedAt: now };
+  const o = askOutcome(text, ok, empty);
+  const n: Rec = { ...r, body: o.body, props: { ...r.props, status: o.status, [RES_KEY]: o.res }, updatedAt: now };
   await upsert(env, [{ type: 'rec', id, doc: n, updatedAt: now }]);
   return n.props.status as string;
 }
@@ -799,6 +801,70 @@ async function relate(req: Request, env: Env): Promise<Response> {
   } catch { return json({ error: '클로드 다리가 꺼져 있어 찾지 못했습니다. 맥에서 결 앱을 켜면 사용할 수 있습니다.' }, 503); }
   if (!got) return json({ error: `클로드의 답을 받지 못했습니다${err ? `(${err.slice(0, 60)})` : ''}. 잠시 후 다시 시도해 주세요.` }, 502);
   return json(got);
+}
+
+/* ---------- 주기 정리(2026-12-02, 사용자 요청. sweep.ts) ----------
+   태그가 비어 있거나 다른 기록과 이어지지 않은 기록을 골라(규칙으로만) 한 번에 열 건씩 묶어 클로드에게 읽힌다. 보내는 것은 기록마다 종류 이름, 날짜, 제목, 본문의 앞부분과
+   이미 쓰는 태그 목록, 아는 이름 목록뿐이다(사진과 다른 속성은 보내지 않는다). 도구 없이 JSON만 받고(다리의 /json), checkSweep이 검사한 것만 쓴다.
+   제안은 적용하지 않고 그 기록의 숨은 값(태그 제안 tagSug, 관계 제안 sug)과 읽은 표시(swept)에만 적어 결재함에 올린다. 태그와 본문과 다른 속성은 고치지 않고 기록을 만들지 않는다.
+   숨은 값만 적는 일이라 기록의 고친 때를 1만 올린다: 그사이 기기에서 고친 것이 있으면 그쪽이 남고(읽은 표시와 제안만 다음 차례로 밀린다), 최근에 고친 순서도 바뀌지 않는다. 마지막으로 고친 쪽이 클로드였으면 그 표시(cAt)도 함께 올려 그대로 둔다.
+   자동 실행(auto)은 사용자가 설정에서 켠 일정으로만 돈다: /api/auto/due가 내준 예정 시각(slot)을 여기서 다시 확인하고, 마치면 상태 문서에 그 예정 시각을 적어 한 주에 한 번만 돈다. 그 밖에는 화면의 「지금 정리」만 부른다.
+   규칙과 클로드 요청의 표시(rule, job, via)가 붙은 요청은 거절한다. 상태는 docs의 pull 문서(id는 sweep)에 건수만 적어 동기화로 기기에 전한다 */
+const SWEEP_BUSY = '이미 정리하는 중입니다. 잠시 뒤 다시 눌러 주세요.';
+const sweepPut = async (env: Env, patch: Record<string, unknown>) => { const old = await pullGet(env, 'sweep'), now = Date.now(); await pullPut(env, { ...(old || {}), ...patch, id: 'sweep', updatedAt: now } as any); };
+type SweepOut = { ok: true; ids: string[]; read: number; tags: number; rels: number; calls: number; left: number } | { ok: false; status: number; error: string; down?: true };
+// 한 묶음: 대상을 고르고(skip은 이번 실행에서 이미 읽은 기록) 클로드를 한 번 부른다
+async function sweepOnce(env: Env, o: { skip: Set<string>; max: number; auto: boolean }): Promise<SweepOut> {
+  const { recs, kinds, settings } = await loadAll(env), p = prefsOf(settings), T = kstToday(), now = Date.now();
+  const live = recs.filter(r => r.kind !== 'stress'), ix = relationIndex(live, kinds, linkIndex(live), { today: T, weekStart: p.weekStart }, p.alias);
+  const all = sweepQueue(recs, kinds, ix, { skip: o.skip, off: id => menuHidden(p, id), now, ...(o.auto ? { quiet: SWEEP_QUIET_MS } : {}) }), picks = all.slice(0, o.max);
+  if (!picks.length) return { ok: true, ids: [], read: 0, tags: 0, rels: 0, calls: 0, left: 0 };
+  const named = recs.filter(x => x.kind !== 'stress' && x.kind !== 'ask'), known = knownNames(nameIndex(named, kinds, p.alias), named, kinds), used = usedTags(recs, kinds), items = sweepItems(picks, kinds);
+  let out: any;
+  try {
+    const res = await fetch(bridgeUrl(env) + '/json', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (env.TOKEN || 'dev') }, body: JSON.stringify({ prompt: sweepPrompt(items, used, knownList(known), T) }), signal: AbortSignal.timeout(170000) });
+    if (res.status === 404) return { ok: false, status: 502, error: '클로드 다리가 예전 버전입니다. 결 앱을 껐다가 다시 켜면 사용할 수 있습니다.' };
+    out = await res.json(); if (!res.ok || !out.ok) return { ok: false, status: 502, error: String(out.text || '클로드의 답을 받지 못했습니다') };
+  } catch (e: any) { return e?.name === 'TimeoutError' ? { ok: false, status: 504, error: '클로드가 제때 답하지 않았습니다. 잠시 후 다시 시도해 주세요.' } : { ok: false, status: 503, error: '클로드 다리가 꺼져 있어 기록을 읽지 못했습니다. 맥에서 결 앱을 켜면 사용할 수 있습니다.', down: true }; }
+  const got = checkSweep(out.json, items, new Map(picks.map(x => [x.rec.id, x.rec])), { known, today: T, kindNames: new Set([...kinds.values()].map(k => k.name)), used });
+  if ('error' in got) return { ok: false, status: 502, error: `클로드의 답을 읽지 못했습니다(${got.error}). 잠시 후 다시 시도해 주세요.` };
+  const ctx = { kinds, known, ix, alias: p.alias }; let tags = 0, rels = 0;
+  const docs = picks.map(pk => { const r = pk.rec, x = sweepProps(pk, got.get(r.id), now, ctx), at = r.updatedAt + 1; if (x.tag) tags++; if (x.rel) rels++;
+    return { type: 'rec', id: r.id, doc: { ...r, props: { ...r.props, ...x.props }, updatedAt: at, ...(r.cAt === r.updatedAt ? { cAt: at } : {}) }, updatedAt: at }; });
+  await upsert(env, docs);
+  return { ok: true, ids: picks.map(x => x.rec.id), read: picks.length, tags, rels, calls: 1, left: all.length - picks.length };
+}
+async function sweepRun(env: Env, a: any): Promise<Response> {
+  if (a?.rule || a?.job || a?.via) return json({ error: '주기 정리는 설정에서 켠 일정과 화면의 버튼으로만 실행합니다.' }, 400);
+  const auto = a?.auto != null && a.auto !== false, row = await env.DB.prepare("SELECT doc FROM docs WHERE type = 'settings' LIMIT 1").first(), set = prefsOf(row ? JSON.parse(row.doc as string) : null).sweep, slot = String(a?.slot || '');
+  if (auto) {
+    if (a.auto !== true) return json({ error: '주기 정리는 설정에서 켠 일정과 화면의 버튼으로만 실행합니다.' }, 400);
+    if (!set.on) return json({ error: '설정의 자동화에서 주기 정리를 켜 주세요.', off: true }, 403);
+    // 서버가 내준 예정 시각인지 다시 본다: 이미 마쳤거나, 켠 때보다 앞이거나, 아직 오지 않은 날짜면 돌지 않는다
+    const tomorrow = new Date(Date.now() + 33 * 3600 * 1000).toISOString().slice(0, 10);
+    if (!slotOpen(set, sweepStateOf(await pullGet(env, 'sweep')), slot) || slot > slotKey(tomorrow, 23)) return json({ ok: true, skipped: true, read: 0, text: '이 예정 시각의 주기 정리는 이미 실행했거나 아직 실행할 때가 아닙니다.' });
+  }
+  if (pulling.has('sweep')) return json({ error: SWEEP_BUSY, busy: true }, 409);
+  pulling.add('sweep');
+  try {
+    if (!auto) { // 화면의 「지금 정리」: 한 번에 한 묶음. 화면이 정한 건수까지 이어서 부르고(first는 첫 묶음), 건수는 앞 묶음에 더한다
+      const skip = new Set<string>((Array.isArray(a?.skip) ? a.skip : []).filter((x: unknown) => typeof x === 'string').slice(0, 2000)), r = await sweepOnce(env, { skip, max: Math.max(1, Math.min(SWEEP_BATCH, Math.round(Number(a?.room)) || SWEEP_BATCH)), auto: false });
+      if (!r.ok) { await sweepPut(env, { at: Date.now(), ok: false, auto: false, text: r.error }); return json({ error: r.error, ...(r.down ? { down: true } : {}) }, r.status); }
+      const prev = a?.first ? null : sweepStateOf(await pullGet(env, 'sweep')), sum = { read: (prev?.read || 0) + r.read, tags: (prev?.tags || 0) + r.tags, rels: (prev?.rels || 0) + r.rels, calls: (prev?.calls || 0) + r.calls };
+      await sweepPut(env, { at: Date.now(), ok: true, auto: false, text: sweepReport(sum), ...sum });
+      return json({ ...r, text: sweepReport(sum) });
+    }
+    // 자동: 설정의 한 번에 읽을 건수까지 묶음을 이어서 돈다
+    const skip = new Set<string>(), sum = { read: 0, tags: 0, rels: 0, calls: 0 }; let err = '';
+    while (sum.read < set.per) {
+      const r = await sweepOnce(env, { skip, max: Math.min(SWEEP_BATCH, set.per - sum.read), auto: true }); if (!r.ok) { err = r.error; break; }
+      if (!r.ids.length) break; for (const id of r.ids) skip.add(id); sum.read += r.read; sum.tags += r.tags; sum.rels += r.rels; sum.calls += r.calls; if (!r.left) break;
+    }
+    // 하나라도 읽었으면 이 예정 시각의 것은 마친 것으로 본다(남은 것은 다음 주에). 하나도 읽지 못하고 실패했으면 예정 시각을 적지 않아 한 시간 뒤에 다시 본다
+    const done = !err || sum.read > 0, text = done ? sweepReport(sum) + (err ? `. 중간에 멈췄습니다: ${err}` : '') : err;
+    await sweepPut(env, { at: Date.now(), ok: done, auto: true, text, ...(done ? { slot, ...sum } : {}) });
+    return done ? json({ ok: true, auto: true, ...sum, text }) : json({ error: err }, 502);
+  } finally { pulling.delete('sweep'); }
 }
 
 /* ---------- 자료 넣기의 계획(ingest.ts) ----------
@@ -1195,7 +1261,7 @@ async function mcp(req: Request, env: Env): Promise<Response> {
   const one = async (m: any) => {
     if (m.id === undefined || m.id === null) return null; // 알림에는 답하지 않는다
     try {
-      if (m.method === 'initialize') return { jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'jachwi', title: '결', version: '0.1.0' }, instructions: '결 앱은 사용자의 개인 기록 공간이다(일기, 영화와 책과 음악, 가계부, 할 일, 집안일, 회의록, 메모). 표지를 붙일 때는 find_cover로 후보를 받아 set_cover로 붙인다. 기록을 만들거나 고치기 전에 list_kinds로 속성 이름을 확인한다. 사용자가 시키지 않은 기록은 지우거나 덮어쓰지 않는다. 일기 초안을 쓸 때는 day_footprint로 재료를 모은다. 메모에는 단계 속성이 있다(임시, 문헌, 영구, 구조. 비어 있으면 임시). 메모끼리는 본문의 [[제목]]으로 연결한다. 요리: 재료는 add_foods로 한 번에 등록하고, 사진은 get_photo로 보고, 레시피 링크는 read_link로 읽는다. 사진에서 읽지 못한 날짜나 링크에 없는 레시피는 지어내지 않는다. 손글씨 사진에서 옮겨 적은 글은 add_handwriting으로 넣고, 읽지 못한 단어는 [?]로 적는다. 회의록을 get_record로 열면 그 회의에서 나온 할 일이 아래에 함께 나온다. 기록 사이의 관계(프로젝트, 본문 연결, 회의에서 나옴, 출처 따위)는 get_relations로, 사람이나 장소 이름으로 이어진 기록은 find_by_name으로 읽는다. 사용자가 자료(표나 목록)를 표로 만들어 달라고 하면 list_kinds로 같은 내용을 담는 종류가 있는지 먼저 보고, 있으면 add_rows로 그 종류에 넣고, 없으면 create_table로 표를 만든 뒤 add_rows로 줄을 넣는다(어느 기록 안에 두라고 하면 parent에 그 기록의 id). 칸 이름은 짧은 한국어로, 유형은 값에 맞게(가짓수가 적으면 선택, 쉼표로 나뉜 짧은 값이면 태그) 정한다. 줄 값은 자료에 있는 그대로 넣고 지어내지 않는다. 표나 종류를 칸반, 캘린더, 리스트 같은 다른 보기로 보여 달라거나 정렬과 필터를 바꿔 달라고 하면 set_view로 그 표의 보기 설정만 바꾸고 기록은 고치지 않는다. 가계부: 카드 문자로 들어오는 지출은 같은 가맹점의 가장 최근 지출에 적힌 분류, 태그, 제목을 저절로 따른다. 사용자가 어느 가맹점의 지출을 앞으로 일관되게 반영해 달라고 하면, 그 가맹점의 가장 최근 지출을 update_record로 원하는 분류와 태그로 고치고 다음부터 같은 가맹점은 그대로 들어온다고 알린다. 가맹점 이름에 어떤 말이 들어 있으면 늘 같은 분류로 넣어 달라는 요청(예: CU는 앞으로 편의점으로)은 set_spend_rule로 규칙을 만든다(분류가 선택지에 없으면 함께 더해진다). 분류 같은 선택 속성에 선택지만 더해 달라는 요청은 add_options로 한다. 선택지를 지우거나 이름을 바꾸는 일, 속성을 더하거나 지우는 일은 도구가 없으니 설정이나 표 머리의 칸 메뉴에서 직접 하도록 안내한다. 기록 안의 표는 get_record로 그 기록의 표 이름을 보고 parent에 그 기록의 id를 준다. 쓸 수 있는 보기와 지금 보기는 list_kinds의 보기에 있다.' } };
+      if (m.method === 'initialize') return { jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'jachwi', title: '결', version: '1.0.0' }, instructions: '결 앱은 사용자의 개인 기록 공간이다(일기, 영화와 책과 음악, 가계부, 할 일, 집안일, 회의록, 메모). 표지를 붙일 때는 find_cover로 후보를 받아 set_cover로 붙인다. 기록을 만들거나 고치기 전에 list_kinds로 속성 이름을 확인한다. 사용자가 시키지 않은 기록은 지우거나 덮어쓰지 않는다. 일기 초안을 쓸 때는 day_footprint로 재료를 모은다. 메모에는 단계 속성이 있다(임시, 문헌, 영구, 구조. 비어 있으면 임시). 메모끼리는 본문의 [[제목]]으로 연결한다. 요리: 재료는 add_foods로 한 번에 등록하고, 사진은 get_photo로 보고, 레시피 링크는 read_link로 읽는다. 사진에서 읽지 못한 날짜나 링크에 없는 레시피는 지어내지 않는다. 손글씨 사진에서 옮겨 적은 글은 add_handwriting으로 넣고, 읽지 못한 단어는 [?]로 적는다. 회의록을 get_record로 열면 그 회의에서 나온 할 일이 아래에 함께 나온다. 기록 사이의 관계(프로젝트, 본문 연결, 회의에서 나옴, 출처 따위)는 get_relations로, 사람이나 장소 이름으로 이어진 기록은 find_by_name으로 읽는다. 사용자가 자료(표나 목록)를 표로 만들어 달라고 하면 list_kinds로 같은 내용을 담는 종류가 있는지 먼저 보고, 있으면 add_rows로 그 종류에 넣고, 없으면 create_table로 표를 만든 뒤 add_rows로 줄을 넣는다(어느 기록 안에 두라고 하면 parent에 그 기록의 id). 칸 이름은 짧은 한국어로, 유형은 값에 맞게(가짓수가 적으면 선택, 쉼표로 나뉜 짧은 값이면 태그) 정한다. 줄 값은 자료에 있는 그대로 넣고 지어내지 않는다. 표나 종류를 칸반, 캘린더, 리스트 같은 다른 보기로 보여 달라거나 정렬과 필터를 바꿔 달라고 하면 set_view로 그 표의 보기 설정만 바꾸고 기록은 고치지 않는다. 가계부: 카드 문자로 들어오는 지출은 같은 가맹점의 가장 최근 지출에 적힌 분류, 태그, 제목을 저절로 따른다. 사용자가 어느 가맹점의 지출을 앞으로 일관되게 반영해 달라고 하면, 그 가맹점의 가장 최근 지출을 update_record로 원하는 분류와 태그로 고치고 다음부터 같은 가맹점은 그대로 들어온다고 알린다. 가맹점 이름에 어떤 말이 들어 있으면 늘 같은 분류로 넣어 달라는 요청(예: CU는 앞으로 편의점으로)은 set_spend_rule로 규칙을 만든다(분류가 선택지에 없으면 함께 더해진다). 분류 같은 선택 속성에 선택지만 더해 달라는 요청은 add_options로 한다. 선택지를 지우거나 이름을 바꾸는 일, 속성을 더하거나 지우는 일은 도구가 없으니 설정이나 표 머리의 칸 메뉴에서 직접 하도록 안내한다. 기록 안의 표는 get_record로 그 기록의 표 이름을 보고 parent에 그 기록의 id를 준다. 쓸 수 있는 보기와 지금 보기는 list_kinds의 보기에 있다.' } };
       if (m.method === 'ping') return { jsonrpc: '2.0', id: m.id, result: {} };
       if (m.method === 'tools/list') return { jsonrpc: '2.0', id: m.id, result: { tools: TOOLS } };
       if (m.method === 'tools/call') { try { const out = await callTool(env, m.params?.name, m.params?.arguments || {}); return { jsonrpc: '2.0', id: m.id, result: typeof out === 'string' ? { content: [{ type: 'text', text: out }] } : out }; } catch (e: any) { return { jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: String(e?.message || e) }], isError: true } }; } }
@@ -1221,11 +1287,13 @@ export default {
     if (path === '/api/ping') return json({ ok: true, now: Date.now() });
     if (path === '/api/auto/due') { // 다리가 물어보면 지금 할 자동화 일을 알려 준다. 켜고 끄기와 실행 시각은 설정에 있고, 판단은 prefs.ts의 autoJobs가 한다
       const { recs, kinds, settings, gone } = await loadAll(env), T = kstToday(), hidden = prefsOf(settings).hidden, hour = Number(url.searchParams.get('hour')) || 0, dow = Number(url.searchParams.get('dow')), fc = recs.filter(r => r.kind === 'focus'), weekAgo = new Date(Date.parse(T) - 5 * 86400000).toISOString().slice(0, 10);
+      // 주기 정리(sweep.ts): 켜 두었을 때만 상태 문서를 읽어 이번 주의 것을 이미 돌았는지 본다. 요일과 시는 다리가 알려 준 이 맥의 시각이다
+      const sw = prefsOf(settings).sweep, clock = { day: T, dow: Number.isInteger(dow) && dow >= 0 && dow <= 6 ? dow : 0, hour: hour >= 0 && hour <= 23 ? Math.floor(hour) : 0 };
       const names = autoJobs(settings, { hour, dow, quizToday: recs.some(r => r.kind === 'quiz' && r.props.date === T), diaryToday: recs.some(r => r.kind === 'diary' && r.props.date === T),
         diaryAsked: recs.some(r => r.kind === 'ask' && r.props.date === T && r.title.startsWith('일기 초안')), reviewedLately: recs.some(r => r.kind === 'ask' && r.title.startsWith('돌아보기') && String(r.props.date) >= weekAgo), dinnerToday: recs.some(r => r.kind === 'dinner' && r.props.date === T), cookReady: dinnerReady(recs),
         focusToday: coreOf(fc, T).length > 0, focusReady: focusOn(kinds, hidden) && focusCandidates(focusTasks(recs, kinds, hidden), kinds, T, [], fc).length > 0,
-        agendaToday: !!(await agendaGet(env, T)), agendaReady: focusOn(kinds, hidden), docsDue: await docsDue(env), packDue: kinds.has('wpack') && packsDue(recs.filter(r => r.kind === 'wpack'), [...recs, ...gone].filter(r => r.kind === 'wtask'), T, prefsOf(settings).weekStart).length > 0 });
-      const JOB: Record<string, [string, unknown]> = { sms: ['/api/pull/sms', { auto: true }], notes: ['/api/pull/notes', { auto: true }], remind: ['/api/remind/sync', {}], docs: ['/api/docs/scan', { auto: true }], quiz: ['/api/quiz', {}], agenda: ['/api/agenda', {}], focus: ['/api/focus', {}], dinner: ['/api/dinner', {}], diary: ['/api/ask', { auto: 'diary' }], review: ['/api/ask', { auto: 'review' }], pack: ['/api/work/pack', {}] };
+        agendaToday: !!(await agendaGet(env, T)), agendaReady: focusOn(kinds, hidden), docsDue: await docsDue(env), sweepDue: sw.on && sweepDue(sw, sweepStateOf(await pullGet(env, 'sweep')), { ...clock, ms: Date.now() }), packDue: kinds.has('wpack') && packsDue(recs.filter(r => r.kind === 'wpack'), [...recs, ...gone].filter(r => r.kind === 'wtask'), T, prefsOf(settings).weekStart).length > 0 });
+      const JOB: Record<string, [string, unknown]> = { sms: ['/api/pull/sms', { auto: true }], notes: ['/api/pull/notes', { auto: true }], remind: ['/api/remind/sync', {}], docs: ['/api/docs/scan', { auto: true }], quiz: ['/api/quiz', {}], agenda: ['/api/agenda', {}], focus: ['/api/focus', {}], dinner: ['/api/dinner', {}], diary: ['/api/ask', { auto: 'diary' }], review: ['/api/ask', { auto: 'review' }], pack: ['/api/work/pack', {}], sweep: ['/api/sweep', { auto: true, slot: sweepSlot(sw, clock) }] };
       // 말로 만든 규칙: 지금 조건이 맞는 것을 고른다(판단은 rules.ts의 rulesDue). 회의 정리는 기본 제공 규칙이라 같은 틀에서 돈다
       const rules = rulesOf(settings), marks = new Map<string, Mark>();
       if (rules.some(r => r.on && r.when.type === 'set')) for (const row of (await env.DB.prepare("SELECT doc FROM docs WHERE type = 'mark'").all()).results as { doc: string }[]) { const k: Mark = JSON.parse(row.doc); marks.set(markId(k.rec, k.key), k); }
@@ -1235,7 +1303,7 @@ export default {
       const ruled = (rules.some(r => r.on) ? rulesDue(rules, recs, ruleRuns(recs, gone), { now: Date.now(), today: T, hour, dow, cap: ruleCap(settings), marks, related }) : []).filter(d => !d.rule.scope || !d.rec || (rix && scopeTargets(rix, d.rec, d.rule.scope).length));
       const ruleJobs = ruled.map(d => d.rule.builtin === 'meeting' ? { name: '규칙: 회의 정리', path: '/api/meeting', body: { id: d.rec!.id, rule: 'meeting' } } : { name: '규칙: ' + d.rule.name.slice(0, 40), path: '/api/ask', body: { auto: 'rule', rule: d.rule.id, ...(d.rec ? { target: d.rec.id } : {}) } });
       // jobs는 다리가 그대로 실행할 주소와 내용이다. due는 예전 다리(이름만 받던 때)를 위해 남겨 둔다
-      return json({ jobs: [...names.map(n => ({ name: n, path: JOB[n][0], body: JOB[n][1] })), ...ruleJobs], due: names.filter(n => n !== 'dinner' && n !== 'focus' && n !== 'agenda' && n !== 'pack' && n !== 'sms' && n !== 'notes' && n !== 'docs'), backup: settings?.auto?.backup !== false, keep: prefsOf(settings).backupKeep, photos: prefsOf(settings).backup.photos, icloud: prefsOf(settings).backup.icloud, today: T });
+      return json({ jobs: [...names.map(n => ({ name: n, path: JOB[n][0], body: JOB[n][1] })), ...ruleJobs], due: names.filter(n => n !== 'dinner' && n !== 'focus' && n !== 'agenda' && n !== 'pack' && n !== 'sms' && n !== 'notes' && n !== 'docs' && n !== 'sweep'), backup: settings?.auto?.backup !== false, keep: prefsOf(settings).backupKeep, photos: prefsOf(settings).backup.photos, icloud: prefsOf(settings).backup.icloud, today: T });
     }
     if (path === '/api/quiz/today') return quizToday(env, false);
     if (path === '/api/quiz' && req.method === 'POST') { const a: any = await req.json().catch(() => ({})); return quizToday(env, true, !!a.again); }
@@ -1247,6 +1315,8 @@ export default {
     if (path === '/api/meeting' && req.method === 'POST') return meetingTidy(req, env);
     if (path === '/api/relate' && req.method === 'POST') return relate(req, env);
     if (path === '/api/ingest/plan' && req.method === 'POST') return ingestPlanApi(req, env);
+    // 주기 정리(sweep.ts): 설정에서 켠 일정(다리가 /api/auto/due에서 받은 것)과 화면의 「지금 정리」만 부른다
+    if (path === '/api/sweep' && req.method === 'POST') return sweepRun(env, await req.json().catch(() => ({})));
     if (path === '/api/meeting/link' && req.method === 'POST') return meetingLink(req, env);
     if (path === '/api/inbox/sort' && req.method === 'POST') return inboxSort(env);
     if (path === '/api/workout' && req.method === 'POST') return workouts(req, env);

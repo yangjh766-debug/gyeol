@@ -566,6 +566,29 @@ const page = () => `<!doctype html><html><head><meta charset="utf-8"><meta name=
         await p.evaluate(() => { const r = [...document.querySelectorAll('.inbox.sugc .sug-r')].find(e => e.textContent.includes('지호와 점심')); [...(r?.querySelectorAll('button') || [])].find(b => b.textContent.trim() === '승인')?.click(); }); await W(400);
         await nav('k/todo'); await click('.head .seg button', '표', true); await W(300); if (!(await texts('.tr[data-id] .c.ti')).includes('지호와 점심')) bad('약속 제안을 승인해도 할 일이 생기지 않습니다');
         await undoT(); await W(200); if ((await texts('.tr[data-id] .c.ti')).includes('지호와 점심')) bad('약속 승인을 실행 취소해도 할 일이 남아 있습니다');
+        // 태그 제안(주기 정리의 예시): 결재함에 기록마다 카드가 아니라 묶음 한 줄로 접혀 있다. 펼치면 기록마다 제안한 태그가 보이고, 승인하면 태그가 붙고, 거절한 태그는 사라진다. 모두 실행 취소 한 번으로 돌아간다
+        { await nav('today'); await W(400);
+          const tq = () => p.evaluate(() => { const h = document.querySelector('.tsg .rvw-h .dk'); return { n: Number((h?.textContent.match(/^태그 제안 (\d+)건$/) || [])[1] || 0), open: h?.getAttribute('aria-expanded') || '', rows: [...document.querySelectorAll('.tsg .tsg-r')].map(e => (e.querySelector('.rvw-t b')?.textContent || '') + ':' + [...e.querySelectorAll('.tg')].map(t => t.firstChild?.textContent || '').join('/')) }; });
+          const toastT = () => p.evaluate(() => document.querySelector('.toast')?.textContent || ''), tagBtn = (title, label) => p.evaluate(([title, label]) => { const r = [...document.querySelectorAll('.tsg .tsg-r')].find(e => e.querySelector('.rvw-t b')?.textContent === title); const b = r && r.querySelector(`button[aria-label="${label}"]`); b?.click(); return !!b; }, [title, label]);
+          const t0 = await tq(); if (t0.n < 2 || t0.open !== 'false' || t0.rows.length) bad('결재함의 태그 제안이 묶음 한 줄로 접혀 있지 않습니다 ' + JSON.stringify(t0));
+          const order = await p.evaluate(() => { const c = document.querySelector('.tsg')?.parentElement; return c ? [...c.children].map(e => e.classList.contains('tsg') ? '태그' : e.classList.contains('sugc') ? '관계' : e.classList.contains('rvw') ? '지출' : e.classList.contains('inbox') ? '요청' : '').filter(Boolean).join() : ''; });
+          if (!/^(요청,)*(관계,)*태그(,지출)?$/.test(order)) bad('결재함의 차례가 클로드 요청, 관계 제안, 태그 제안, 확인할 지출이 아닙니다 ' + order);
+          await click('.tsg .rvw-h .dk', '태그 제안'); const t1 = await tq(); if (t1.open !== 'true' || t1.rows.length !== t1.n || !t1.rows.includes('여행 짐 싸기:여행')) bad('태그 제안을 펼쳐도 기록과 태그가 보이지 않습니다 ' + JSON.stringify(t1));
+          await p.evaluate(() => document.querySelector('.tsg')?.scrollIntoView({ block: 'center' })); await shot('결재함_태그제안');
+          if (!(await tagBtn('여행 짐 싸기', '여행 태그 승인'))) bad('태그마다의 승인 단추가 없습니다'); await W(400);
+          if ((await toastT()).indexOf('여행 태그를 추가했습니다') < 0 || (await tq()).n !== t1.n - 1) bad('태그를 승인해도 추가되지 않습니다 ' + (await toastT()));
+          await undoT(); if ((await tq()).n !== t1.n) bad('태그 승인을 실행 취소해도 제안이 돌아오지 않습니다');
+          if (!(await tagBtn('여행 짐 싸기', '여행 태그 거절'))) bad('태그마다의 거절 단추가 없습니다'); await W(400);
+          if (!/거절했습니다/.test(await toastT()) || (await tq()).rows.some(x => x.startsWith('여행 짐 싸기:'))) bad('거절한 태그 제안이 남아 있습니다'); await undoT();
+          await click('.tsg .rvw-h .btn', '모두 승인', true); if ((await has('.tsg')) || !/기록 \d+건에 태그 \d+개를 추가했습니다/.test(await toastT())) bad('모두 승인해도 태그 제안이 남아 있습니다 ' + (await toastT()));
+          await undoT(); await W(200); if ((await tq()).n !== t1.n) bad('모두 승인을 실행 취소해도 제안이 돌아오지 않습니다');
+          // 설정 > 자동화의 주기 정리: 기본은 꺼짐, 일요일 밤 10시, 30건. 샘플 판의 지금 정리는 클로드를 부르지 않고 알리기만 한다
+          await nav('settings'); await click('.head .seg button', '자동화', true);
+          const sv = await p.evaluate(() => { const sec = [...document.querySelectorAll('.set section')].find(e => e.querySelector('h2')?.textContent === '주기 정리'); return sec ? { sw: sec.querySelector('.sw')?.getAttribute('aria-pressed'), vals: [...sec.querySelectorAll('.dd')].map(e => e.textContent.trim()).join('|'), use: /구독 사용량/.test(sec.textContent) } : null; });
+          if (!sv || sv.sw !== 'false' || !sv.use || !sv.vals.includes('일요일') || !sv.vals.includes('밤 10시') || !sv.vals.includes('30건')) bad('설정의 주기 정리가 기본값(꺼짐, 일요일 밤 10시, 30건)으로 보이지 않습니다 ' + JSON.stringify(sv));
+          await p.evaluate(() => [...document.querySelectorAll('.set section')].find(e => e.querySelector('h2')?.textContent === '주기 정리')?.scrollIntoView({ block: 'start' })); await shot('설정_주기정리');
+          await click('.set .btn', '지금 정리', true); if (!/클로드를 사용하지 않습니다/.test(await toastT())) bad('샘플 판의 지금 정리가 안내를 띄우지 않습니다 ' + (await toastT()));
+          await click('.head .seg button', '화면', true); }
         // 몰아 보기와 함께 나온 사람
         await nav('people'); const sb = await p.evaluate(() => document.querySelector('.sugbulk .sug-h')?.textContent || ''); if (!/관계 제안 \d+건/.test(sb)) bad('사람과 장소 화면에 관계 제안이 없습니다 ' + sb);
         await click('.sugbulk .btn', '보기'); await W(300); if (!(await texts('.sugl .sug-r')).length) bad('관계 제안을 펴도 목록이 없습니다'); await shot('관계제안_몰아보기'); await click('.sugbulk .btn', '접기');

@@ -144,7 +144,8 @@ export function builtinKinds(): Kind[] {
     k('file', '파일', '지식', 'none', ['table', 'list', 'fmap'], [p('dir', '폴더', 'select', []), p('form', '형식', 'select', ['마크다운', '텍스트', '웹 문서', '워드', '파워포인트', '엑셀', '한글', 'PDF']), p('type', '유형', 'select', ['보고서', '회의록', '계획', '안내와 지침', '메모', '자료', '기록', '기타']), p('date', '수정일', 'date'), { key: 'gist', name: '한 줄 요약', type: 'text' }, p('tags', '주제', 'tags'), p('people', '사람', 'tags'), p('orgs', '조직', 'tags')]),
     k('meeting', '회의록', '업무', 'none', ['list', 'table', 'calendar'], [DATE, p('people', '참석', 'tags'), TAGS]),
     // 앱에서 클로드에게 보낸 요청과 클로드의 보고. 제목이 요청, 본문이 보고다
-    k('ask', '클로드 요청', '클로드', 'none', ['list', 'table', 'board'], [p('status', '상태', 'select', ['대기', '진행 중', '확인 필요', '완료']), p('target', '대상', 'text'), DATE]),
+    // 결과(res, 2026-12-02): 요청이 어떻게 끝났는지. 서버가 보고를 받을 때 채운다(askres.ts. 선택지는 그곳의 ASK_RES와 같아야 한다). 할 수 없음만 모으면 도구가 없어 하지 못한 일의 목록이 된다
+    k('ask', '클로드 요청', '클로드', 'none', ['list', 'table', 'board'], [p('status', '상태', 'select', ['대기', '진행 중', '확인 필요', '완료']), p('target', '대상', 'text'), DATE, p('res', '결과', 'select', ['처리함', '확인 필요', '할 수 없음'])]),
   ];
 }
 

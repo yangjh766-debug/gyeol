@@ -7,6 +7,7 @@ import { EXPLORE, EXPLORE_NAME, exploreHidden, MENU_GROUPS, menuHidden, monthRan
 import { plainText } from './md';
 import { layoutCards, moveCard, shownIn } from './start';
 import { reviewCount, SpendReview } from './ReviewViews';
+import { tagReviewCount, TagReview } from './SweepViews';
 import { allTodoOn } from './AllTodo';
 import { addRec, allRecs, holidaySet, kindList, patchRec, recsOf, S, showToast, useV } from './store';
 import { Ck, Empty, go, Ico, KIND_ICON, kindHue, openDrill, openRec, SAMPLE, Seg, setSpace, setUI, Stars, UI, useUI, vt } from './ui';
@@ -77,7 +78,9 @@ export function Today() {
   const inbox = inboxCount(), quiz = quizToday(), dinner = ['food', 'recipe', 'dinner', 'shop'].some(on) ? dinnerState() : null, waiting = askWaiting();
   // 결재함: 내 결정을 기다리는 것을 한곳에 모은다. 클로드가 정하지 못한 요청과 관계 제안(InboxBody)이 먼저이고, 그 아래에 확인할 지출을 묶음 하나로 둔다(ReviewViews.tsx. 한 줄로 접혀 있다가 누르면 펼친다. 건수가 많아도 결재함을 덮지 않게)
   const spendQ = !work && on('money') ? reviewCount() : 0;
-  if (inbox || spendQ) cards.push({ id: 'inbox', title: '결재함', now: true, n: inbox + spendQ, body: <>{inbox ? <InboxBody /> : null}{spendQ ? <SpendReview limit={5} start={!inbox} /> : null}</> });
+  // 태그 제안(SweepViews.tsx): 주기 정리가 올린 것. 관계 제안 아래, 확인할 지출 위에 묶음 한 줄로 둔다(기록마다 카드로 올리지 않는다). 차례는 클로드 요청, 관계 제안, 태그 제안, 확인할 지출
+  const tagQ = tagReviewCount();
+  if (inbox || tagQ || spendQ) cards.push({ id: 'inbox', title: '결재함', now: true, n: inbox + tagQ + spendQ, body: <>{inbox ? <InboxBody /> : null}{tagQ ? <TagReview limit={8} start={!inbox} /> : null}{spendQ ? <SpendReview limit={5} start={!inbox && !tagQ} /> : null}</> });
   // 오늘의 핵심 3가지(할 일을 켜 두었을 때), 수신함(글이 있을 때), 정리할 메모(임시 메모가 쌓였을 때)
   if (focus) cards.push({ id: 'focus', title: '오늘의 핵심 3가지', now: focus.now, sum: focus.sum, cls: 'fc', method: 'mit', body: <FocusBody /> });
   const ws = work ? workState() : null;

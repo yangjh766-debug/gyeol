@@ -51,9 +51,10 @@ export function sampleRecs(): In[] {
     // 업무 공간 예시의 프로젝트와 이어진 메모: 하나는 진행 중인 11월 결산, 하나는 끝난 10월 결산(PARA 화면이 보관으로 옮기기를 제안한다)
     { kind: 'note', title: '결산 일정은 거꾸로 짠다', body: '보고일에서 거꾸로 세어 마감 순서를 정한다. [[11월 결산]]도 경영진 보고일부터 거꾸로 일정을 잡았다.', props: { stage: '영구', date: d(6), tags: ['결산'] } },
     { kind: 'note', title: '10월 결산에서 배운 것', body: '재고 실사 차이는 마감 전 주에 미리 맞춰 둔다. 마감 주에 찾으면 보고가 밀린다.', props: { stage: '영구', date: d(15), tags: ['결산'] } },
-    { kind: 'note', title: '태그는 세 개까지만?', body: '고를 것이 많으면 안 붙이게 된다. 기록이 꾸준해지려면 태그도 적어야 하지 않을까.', props: { stage: '임시', date: d(2), tags: [] } },
+    // 태그 제안의 예(sweep.ts): 주기 정리가 태그 없는 기록을 읽고 올려 둔 것처럼 지어 넣은 제안(숨은 값 tagSug). 결재함에 「태그 제안 3건」 묶음으로 보인다. 아래의 메모 둘과 할 일 「여행 짐 싸기」
+    { kind: 'note', title: '태그는 세 개까지만?', body: '고를 것이 많으면 안 붙이게 된다. 기록이 꾸준해지려면 태그도 적어야 하지 않을까.', props: { stage: '임시', date: d(2), tags: [], tagSug: ['기록 앱', '습관'] } },
     { kind: 'note', title: '보기마다 정렬을 기억하기', body: '표에서 고른 정렬이 다른 화면에 다녀오면 풀리는 것이 불편했다.', props: { stage: '임시', date: d(3), tags: ['기록 앱'] } },
-    { kind: 'note', title: '아침 산책 때 든 생각', body: '민준이랑 걷다가 든 생각. 걷는 동안에는 메모를 못 하니 돌아와서 한 줄만 적는다. 스토너를 다시 읽고 싶어졌다.', props: { stage: '임시', date: d(9), tags: [] } },
+    { kind: 'note', title: '아침 산책 때 든 생각', body: '민준이랑 걷다가 든 생각. 걷는 동안에는 메모를 못 하니 돌아와서 한 줄만 적는다. 스토너를 다시 읽고 싶어졌다.', props: { stage: '임시', date: d(9), tags: [], tagSug: ['산책', '독서'] } },
     { kind: 'note', title: '서점에서 찾아볼 책', body: '클레어 키건의 다른 소설, 모건 하우절의 새 책.', props: { stage: '임시', date: d(17), tags: ['독서'] } },
     // 수신함: 빠른 입력이 종류를 알 수 없었던 글
     { kind: 'inbox', title: '민준 생일 선물 알아보기', props: { date: d(0), tags: [] } },
@@ -164,7 +165,7 @@ export function sampleRecs(): In[] {
     list.push({ kind: 'todo', id: 'sample-rep-0', title: '주간 보고 작성', body: CK.replace(/\[ \]/g, '[x]'), props: { imp: true, urg: false, status: '완료', date: addDays(mon, -7), rep: '매주', repOn: [1], repNext: 'sample-rep-1', tags: ['업무'] } },
       { kind: 'todo', id: 'sample-rep-1', title: '주간 보고 작성', body: CK, props: { imp: true, urg: false, status: '할 일', date: mon, rep: '매주', repOn: [1], tags: ['업무'] } },
       { kind: 'todo', id: 'sample-rep-2', title: '카드값 확인', body: '', props: { imp: true, urg: false, status: '할 일', date: card, rep: '매월', repOn: 25, repShift: true, tags: [] } },
-      { kind: 'todo', id: 'sample-chk-1', title: '여행 짐 싸기', body: '- [x] 여권\n- [x] 충전기\n- [x] 상비약\n- [ ] 우산\n- [ ] 선글라스', props: { imp: false, urg: true, status: '진행 중', date: addDays(T, 4), tags: [] } },
+      { kind: 'todo', id: 'sample-chk-1', title: '여행 짐 싸기', body: '- [x] 여권\n- [x] 충전기\n- [x] 상비약\n- [ ] 우산\n- [ ] 선글라스', props: { imp: false, urg: true, status: '진행 중', date: addDays(T, 4), tags: [], tagSug: ['여행'] } },
       ...[['스트레칭', '07:00~07:10', '완료'], ['일기 쓰기', '07:10~07:20', '완료'], ['하루 계획', '07:20~07:30', '예정']].map(([title, slot, status]): In => ({ kind: 'focus', title, props: { date: T, est: 10, spent: status === '완료' ? 10 : null, sec: status === '완료' ? 600 : 0, status, slot, proj: null, why: null, tags: [], side: true, src: 'routine', rt: 'sample-rt-1', rtn: '아침 루틴' } })),
       fx(-1, '분기 결산 일정표 만들기', 90, null, '예정', ['업무'], { slot: '10:00~11:30' }), fx(-2, '독서 모임 발제문 다듬기', 60, null, '예정', ['독서'], { slot: '20:00~21:00' }), fx(-3, '거래처 미팅 자료', 60, null, '예정', ['업무'], { slot: '14:00~15:00' }),
       { kind: 'money', title: '통신비', props: { amount: 55000, flow: '지출', cat: '주거', pay: '이체', date: T.slice(0, 8) + '01', tags: [] } }); }

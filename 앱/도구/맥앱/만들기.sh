@@ -50,7 +50,7 @@ cat > "$묶음/Contents/Info.plist" <<'EOF'
   <key>CFBundleExecutable</key><string>gyeol</string>
   <key>CFBundleIconFile</key><string>gyeol</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>

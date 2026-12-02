@@ -37,6 +37,7 @@ const MONTH_ROWS = 4, MONTH_LANES = 2;
 const NEW_KINDS: Record<Space, string[]> = { home: ['event', 'todo', 'diary', 'trip', 'money', 'chore'], work: ['event', 'wtask', 'meeting', 'wproject', 'wdecision'] };
 const shownKind = (id: string) => { const p = prefsOf(S.settings); return shownIn(id, p.hidden) && !menuHidden(p, id); };
 const when = (ms: number) => { const d = new Date(ms); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${hm(d.getHours() * 60 + d.getMinutes())}`; };
+const dowOf = (d: string) => new Date(d + 'T00:00:00').getDay();
 const isRed = (d: string, hol: Map<string, string>) => new Date(d + 'T00:00:00').getDay() === 0 || hol.has(d);
 
 // 떠 있는 창의 속: 열리면 첫 버튼에 초점을 두고 Esc로 닫는다(창 밖을 누르면 닫히는 것은 Pop이 한다)
@@ -114,9 +115,9 @@ function Cal({ space }: { space: Space }) {
     onClick={e => { e.stopPropagation(); openItem(it, e.currentTarget); }}><i className="cv-dot" />{it.time ? <time>{hm(it.time[0])}</time> : null}<span>{it.title}</span></button>;
   const cell = (d: string, lanes: number, hiddenBars: number, inMonth: boolean) => {
     const its = dayItems(d, ix, extra, on), fit = cellFit(lanes, its.length, MONTH_ROWS, hiddenBars), n = its.length + spans.filter(s => s.from <= d && s.to >= d).length;
-    return <div key={d} className="cv-d" data-day={d} {...(d === T ? { 'data-today': '' } : {})} {...(!inMonth ? { 'data-out': '' } : {})} {...(isRed(d, hol) ? { 'data-red': '' } : {})} {...(over === d ? { 'data-over': '' } : {})} {...(narrow && sel === d ? { 'data-sel': '' } : {})}
+    return <div key={d} className="cv-d" data-day={d} {...(d === T ? { 'data-today': '' } : {})} {...(!inMonth ? { 'data-out': '' } : {})} {...(isRed(d, hol) ? { 'data-red': '' } : {})} {...(dowOf(d) === 6 ? { 'data-sat': '' } : dowOf(d) === 0 ? { 'data-sun': '' } : {})} {...(over === d ? { 'data-over': '' } : {})} {...(narrow && sel === d ? { 'data-sel': '' } : {})}
       onClick={e => openDay(d, e.currentTarget)} {...dnd(d)}>
-      <div className="cv-dh"><button type="button" className="cv-dn" aria-label={`${fmt(d)} ${wday(d)}요일${hol.get(d) ? ', ' + hol.get(d) : ''}, ${n}건, 목록 보기`} onClick={e => { e.stopPropagation(); openDay(d, e.currentTarget.closest('.cv-d') as HTMLElement); }}>{Number(d.slice(8))}</button>
+      <div className="cv-dh"><button type="button" className="cv-dn" aria-label={`${fmt(d)} ${wday(d)}요일${hol.get(d) ? ', ' + hol.get(d) : ''}, ${n}건, 목록 보기`} onClick={e => { e.stopPropagation(); openDay(d, e.currentTarget.closest('.cv-d') as HTMLElement); }}>{!inMonth && d.slice(8) === '01' ? `${Number(d.slice(5, 7))}월 1일` : Number(d.slice(8))}</button>
         {hol.get(d) && !narrow ? <i className="cv-hol">{hol.get(d)}</i> : null}
         {narrow ? null : <button type="button" className="cv-add" aria-label={`${fmt(d)}에 새 일정 추가`} onClick={e => { e.stopPropagation(); setNewEv({ day: d, from: null, to: null, el: e.currentTarget }); }}><Ico k="plus" /></button>}</div>
       {narrow ? <span className="cv-dots" aria-hidden="true">{its.slice(0, 4).map(it => <i key={it.key} style={{ '--th': hue.get(it.src) ?? 48 } as any} {...(it.src === 'gcal' ? { 'data-cal': '' } : {})} />)}</span>
@@ -153,7 +154,7 @@ function Cal({ space }: { space: Space }) {
         <button type="button" className="cv-chip cv-gb" aria-haspopup="dialog" aria-expanded={!!gPop} {...(p.connect.calendar || p.connect.calendarWrite ? { 'data-on': '' } : {})} onClick={e => setGPop(e.currentTarget)}><Ico k="cal" />구글 캘린더</button></div>
       <GcalLine gcal={gcal} days={days} onOpen={el => setGPop(el)} />
       {view === 'month' ? <div className="cv-grid" role="grid" aria-label={`${Number(anchor.slice(5, 7))}월 캘린더`}>
-          <div className="cv-wd" aria-hidden="true">{weekLabels(ws).map((w, i) => <span key={w} {...((ws === 1 ? i === 6 : i === 0) ? { 'data-red': '' } : {})}>{w}</span>)}</div>
+          <div className="cv-wd" aria-hidden="true">{weekLabels(ws).map((w, i) => <span key={w} {...((ws === 1 ? i === 6 : i === 0) ? { 'data-red': '' } : (ws === 1 ? i === 5 : i === 6) ? { 'data-sat': '' } : {})}>{w}</span>)}</div>
           {weeks.map(week)}</div>
         : view === 'week' && narrow ? <>
           <div className="wk-strip cv-strip" role="tablist" aria-label="요일">{days.map(d => <button key={d} type="button" role="tab" data-day={d} aria-selected={d === sel} {...(d === T ? { 'data-today': '' } : {})} onClick={() => setSel(d)}><b>{dayName(d)}</b><span>{Number(d.slice(8))}</span><i>{listOf(d).length || ''}</i></button>)}</div>

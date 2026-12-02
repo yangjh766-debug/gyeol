@@ -26,6 +26,7 @@ import { readBackupZip } from './restore';
 import { ZipEntry, zipData, ZipWriter } from './zip';
 import { NotesSettings, RemindSettings, settingsJump, SmsSettings, SpendRules } from './PullViews';
 import { DocsSettings } from './DocViews';
+import { SweepSettings } from './SweepViews';
 
 const TABS: [string, string][] = [['look', '화면'], ['rec', '기록'], ['auto', '자동화'], ['money', '가계부'], ['data', '자료']];
 let tab = 'look'; // 다른 화면에 다녀와도 보던 묶음을 기억한다
@@ -160,6 +161,7 @@ function Auto() {
       <Row name="실행 시각"><Hour label="반복 업무 자동 시작 실행 시각" value={p.times.pack} onChange={h => setTime('pack', h)} /></Row>
       <Row name="자동 시작을 선택한 묶음" desc={recsOf('wpack').filter(r => r.props.auto).map(r => r.title).join(', ') || '아직 없습니다. 반복 업무에서 묶음을 열어 자동 시작을 선택해 주세요'} /></section> : null}
     <section><div className="shead"><div><h2>관계 제안</h2><p>기록을 저장할 때 본문에 나온 아는 이름(사람 기록과 장소 기록, 이름 칸에 쓴 적 있는 이름, 회사와 프로젝트)이 해당 기록의 칸이나 관계에 없으면 결재함에 추가하도록 제안합니다. 이 기기의 규칙으로 확인하며 클로드는 사용하지 않습니다. 처음 보는 이름과 약속은 기록 창의 버튼을 누를 때만 클로드로 찾습니다. 기본 설정은 꺼짐입니다.</p></div><Sw on={s.auto?.relSug === true} label="관계 제안" onChange={v => setOn('relSug', v)} /></div></section>
+    <SweepSettings />
     <Rules />
     <section>{head('backup', '자동 백업', `하루에 한 번 모든 기록을 결 폴더 안의 백업 폴더에 파일로 저장합니다. 사진 포함 여부, iCloud Drive 복사, 보관 기간은 자료에서 설정합니다. 현재 ${p.backupKeep}일 치를 보관합니다.`)}</section></>;
 }

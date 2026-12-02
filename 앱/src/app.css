@@ -1358,6 +1358,11 @@ p.pim-msg{display:block}
 .rvw-a{font-size:calc(14px*var(--fz));font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .rvw > .btn{align-self:flex-start}
 @media (max-width:640px){.rvw-r{flex-wrap:wrap}.rvw-t{flex-basis:100%}.rvw-a{margin-right:auto}}
+/* 태그 제안(SweepViews.tsx): 결재함 안의 묶음. 틀은 확인할 지출(.rvw)을 함께 쓰고, 제안한 태그는 아직 붙지 않은 것이라 점선 알약(.tg.au)에 승인과 거절 단추를 둔다 */
+.tsg-r{min-height:44px} .tsg-r .rvw-t{flex:1 1 160px}
+.tsg-l{flex:0 0 auto;max-width:62%;min-width:0;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.tsg-l .tg{padding-right:4px;gap:3px} .tsg-l .tg button{opacity:.75} .tsg-l .tg button:first-of-type{margin-left:3px} .tsg-l .tg button svg.i{width:12px;height:12px;stroke-width:2.2}
+@media (max-width:640px){.tsg-r .rvw-t{flex-basis:100%}.tsg-l{flex:1 1 0;max-width:none;justify-content:flex-start}.tsg-r>.btn{margin-left:auto;align-self:flex-start}}
 .lrow .lt .nob{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:999px;background:var(--surface-3);color:var(--ink-3);font-style:normal;font-size:calc(11px*var(--fz));font-weight:600;vertical-align:1px}
 .lsum .nob-s{margin-top:2px;font-size:calc(12.5px*var(--fz));color:var(--ink-3);font-variant-numeric:tabular-nums;text-decoration:underline dotted;text-underline-offset:3px;align-self:flex-start}
 .set .pl .trow.pl-r .o{flex:1 1 140px} .set .pl .pl-r .cin{width:120px;height:34px}
@@ -1816,7 +1821,7 @@ p.pim-msg{display:block}
 .cv-g .btn svg{width:14px;height:14px}
 .cv-grid{max-width:1200px}
 .cv-wd{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));column-gap:var(--gp);padding:0 0 6px;font-size:calc(12px*var(--fz));font-weight:500;color:var(--ink-3)}
-.cv-wd span{padding-left:8px} .cv-wd span[data-red]{color:var(--bad)}
+.cv-wd span{padding-left:8px} .cv-wd span[data-red]{color:var(--bad)} .cv-wd span[data-sat]{color:color-mix(in oklab,var(--accent) 78%,var(--ink-3))}
 .cv-wk{position:relative;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));column-gap:var(--gp);border-top:1px solid var(--line)}
 .cv-d{position:relative;min-width:0;min-height:calc(var(--dh) + 4 * var(--lh) + 8px);padding:0 0 6px;border-left:1px solid var(--line-2);cursor:pointer;transition:background .15s}
 .cv-d:first-child{border-left:0}
@@ -1826,6 +1831,10 @@ p.pim-msg{display:block}
 .cv-dh{height:var(--dh);display:flex;align-items:center;gap:4px;padding:4px 4px 0}
 .cv-dn{min-width:24px;height:24px;padding:0 6px;border-radius:999px;font-size:calc(12.5px*var(--fz));font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink-2)}
 .cv-d[data-red] .cv-dn{color:var(--bad)}
+/* 주말과 다른 달(2026-12-02 손질): 토요일은 강조색, 일요일과 공휴일은 붉은 숫자에 옅은 물을 들이고, 다른 달의 날은 바탕을 비우고 테두리만 둔다 */
+.cv-d[data-sat] .cv-dn{color:color-mix(in oklab,var(--accent) 78%,var(--ink-2))}
+.cv-d[data-sat]{background:color-mix(in oklab,var(--accent) 5%,var(--surface-2))} .cv-d[data-sun],.cv-d[data-red]{background:color-mix(in oklab,var(--bad) 5%,var(--surface-2))}
+.cv-d[data-out]{background:transparent;box-shadow:inset 0 0 0 1px var(--line-2)} .cv-d[data-out] .cv-dn{opacity:.6} .cv-d[data-out] .cv-i,.cv-d[data-out] .cv-b{opacity:.55}
 .cv-d[data-today] .cv-dn{background:var(--accent);color:var(--accent-ink)}
 .cv-hol{font-style:normal;min-width:0;font-size:calc(10.5px*var(--fz));color:var(--bad);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cv-add{margin-left:auto;flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:var(--ink-3);opacity:0;transition:opacity .15s,background .15s}
@@ -1921,13 +1930,18 @@ p.pim-msg{display:block}
 .tq-body{position:relative;display:grid;grid-template-columns:var(--tw) repeat(var(--n),minmax(0,1fr));column-gap:4px;margin-top:6px}
 .tq-hours{position:relative} .tq-hours span{position:absolute;right:8px;transform:translateY(-50%);font-size:calc(11px*var(--fz));color:var(--ink-3);font-variant-numeric:tabular-nums;white-space:nowrap}
 .tq-hours span:first-child{transform:none}
-.tq-col{position:relative;min-width:0;background:var(--surface-2);border-radius:10px;cursor:cell;touch-action:pan-y}
-.tq-col[data-today]{background:color-mix(in oklab,var(--accent) 5%,var(--surface-2))}
+/* 시간표의 바탕(2026-12-02 손질): 업무 시간은 밝게 두고 그 밖의 시간(아침, 점심, 저녁)만 옅은 회색으로 깐다. 회색 위에 회색을 덧칠하면 탁해 보인다 */
+.tq-col{position:relative;min-width:0;background:color-mix(in oklab,var(--surface-2) 30%,var(--card));box-shadow:inset 0 0 0 1px var(--line-2);border-radius:10px;cursor:cell;touch-action:pan-y}
+.tq-col[data-today]{background:color-mix(in oklab,var(--accent) 4%,var(--card));box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--accent) 24%,transparent)}
 .tq-line{position:absolute;left:0;right:0;border-top:1px solid var(--line-2);pointer-events:none}
 /* 하루의 마디(업무 시작 9시, 점심 12시와 13시, 업무 종료 18시)는 줄을 진하게, 업무 시간이 아닌 구간은 옅게 칠한다 */
-.tq-line[data-top]{border-top-color:transparent} .tq-line[data-mark]{border-top:1.5px solid var(--line)}
-.tq-rest{position:absolute;left:0;right:0;background:color-mix(in oklab,var(--ink) 4.5%,transparent);pointer-events:none}
-.tq-rest:first-child{border-radius:10px 10px 0 0} .tq-hours span[data-mark]{color:var(--ink);font-weight:650}
+.tq-line[data-top]{border-top-color:transparent} .tq-line[data-mark]{border-top:1px solid color-mix(in oklab,var(--ink-3) 34%,transparent)}
+.tq-rest{position:absolute;left:1px;right:1px;background:var(--surface-2);pointer-events:none}
+.tq-col[data-today] .tq-rest{background:color-mix(in oklab,var(--accent) 9%,var(--surface-2))}
+/* 주말과 공휴일의 칸은 옅은 붉은 물을 들인다(오늘의 칸은 강조색이라 헷갈리지 않게 붉은 쪽으로) */
+.tq-col[data-off]:not([data-today]){background:color-mix(in oklab,var(--bad) 3.5%,var(--card));box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--bad) 12%,var(--line-2))}
+.tq-col[data-off]:not([data-today]) .tq-rest{background:color-mix(in oklab,var(--bad) 6%,var(--surface-2))}
+.tq-rest[data-s]{top:1px!important;border-radius:9px 9px 0 0} .tq-rest[data-e]{border-radius:0 0 9px 9px;margin-bottom:1px} .tq-hours span[data-mark]{color:var(--ink-2);font-weight:650}
 .tq-b{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;padding:3px 7px 3px 9px;border-radius:7px;overflow:hidden;cursor:pointer;font-size:calc(12px*var(--fz));line-height:1.3;
   background:oklch(var(--tint-bg) var(--th,60));color:oklch(var(--tint-ink) var(--th,60));box-shadow:inset 3px 0 0 oklch(var(--tint-solid) var(--th,60)),0 0 0 1px var(--surface-2)}
 .tq-b b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .tq-b small{font-size:calc(11px*var(--fz));opacity:.85;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
