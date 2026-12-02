@@ -33,6 +33,32 @@ export function todoInfo(r: Rec, T: string): { text: string; late: boolean } {
     : [due, r.props.status === '진행 중' ? '진행 중' : '', who ? `담당 ${who}` : '', ...(Array.isArray(r.props.tags) ? r.props.tags.slice(0, 3) : [])];
   return { text: parts.filter(Boolean).join(', '), late };
 }
+// 리스트 보기의 알약(2026-12-02, 사용자 요청): 둘째 줄의 글을 속성별 알약으로 나눠 중요, 긴급, 기한, 상태가 한눈에 구분되게 한다. k는 색을 정한다
+export interface Chip { t: string; k: 'imp' | 'urg' | 'late' | 'today' | 'due' | 'st' | 'wait' | 'proj' | 'who' | 'tag' }
+export function todoChips(r: Rec, T: string, flags = true): Chip[] {
+  const d = typeof r.props.date === 'string' ? r.props.date : '', who = String(r.props.who || ''), st = String(r.props.status || ''), out: Chip[] = [];
+  if (flags && r.props.imp) out.push({ t: '중요', k: 'imp' });
+  if (flags && r.props.urg) out.push({ t: '긴급', k: 'urg' });
+  if (d) out.push(d < T ? { t: `${fmt(d)}까지, 지남`, k: 'late' } : d === T ? { t: '오늘까지', k: 'today' } : { t: `${fmt(d)}까지`, k: 'due' });
+  if (isWork(r)) {
+    if (st === '회신 대기') out.push({ t: r.props.waitWho ? `${r.props.waitWho}의 회신 대기` : '회신 대기', k: 'wait' }); else if (st && st !== '대기') out.push({ t: st, k: 'st' });
+    if (r.props.proj) out.push({ t: String(r.props.proj), k: 'proj' });
+    if (who && who !== '나') out.push({ t: `담당 ${who}`, k: 'who' });
+  } else {
+    if (st === '진행 중') out.push({ t: st, k: 'st' });
+    if (who) out.push({ t: `담당 ${who}`, k: 'who' });
+    for (const t of Array.isArray(r.props.tags) ? r.props.tags.slice(0, 3) : []) out.push({ t: String(t), k: 'tag' });
+  }
+  return out;
+}
+// 리스트 보기의 묶음: 중요도순은 매트릭스의 네 칸 차례로, 기한순은 지난 것, 오늘, 7일 안, 그 뒤, 기한 없음으로 나눈다. 빈 묶음은 내지 않는다
+export type ListSort = 'quad' | 'due';
+export function listGroups(list: Rec[], by: ListSort, T: string): { name: string; note: string; recs: Rec[] }[] {
+  const rank = (r: Rec) => (r.props.imp ? 2 : 0) + (r.props.urg ? 1 : 0);
+  if (by === 'quad') return CELLS.map(([x, y], i) => ({ name: NAMES[i], note: NOTES[i], recs: list.filter(r => !!r.props.imp === x && !!r.props.urg === y).sort(byDue) })).filter(g => g.recs.length);
+  const week = addDays(T, 7), at = (r: Rec) => { const d = typeof r.props.date === 'string' ? r.props.date : ''; return !d ? 4 : d < T ? 0 : d === T ? 1 : d <= week ? 2 : 3; };
+  return [['기한 지남', '먼저 정리할 일'], ['오늘까지', ''], ['7일 안', ''], ['그 뒤', ''], ['기한 없음', '']].map(([name, note], i) => ({ name, note, recs: list.filter(r => at(r) === i).sort((a, b) => String(a.props.date || '').localeCompare(String(b.props.date || '')) || rank(b) - rank(a) || b.createdAt - a.createdAt) })).filter(g => g.recs.length);
+}
 // 기한이 가까운 순(기한이 없는 것은 뒤), 같으면 최근에 만든 순
 export const byDue = (a: Rec, b: Rec) => String(a.props.date || '9999').localeCompare(String(b.props.date || '9999')) || b.createdAt - a.createdAt;
 
@@ -73,12 +99,14 @@ function FocusPop({ r, f, anchor, onClose }: { r: Rec; f?: Rec; anchor: HTMLElem
     </div></Pop>;
 }
 
-function Card({ r, T, drag }: { r: Rec; T: string; drag?: boolean }) {
+function Card({ r, T, drag, rich }: { r: Rec; T: string; drag?: boolean; rich?: ListSort }) {
   const info = todoInfo(r, T), done = () => { vt(() => patchRec(r.id, { props: { status: '완료' } }, { undo: true })); showToast(`${r.title}: 완료`, true); };
-  const [pop, setPop] = useState<HTMLElement | null>(null), f = pickedAs(r.id, T), when = f ? pickedText(f, T) : '';
+  const [pop, setPop] = useState<HTMLElement | null>(null), f = pickedAs(r.id, T), when = f ? pickedText(f, T) : '', chips = rich ? todoChips(r, T, rich !== 'quad') : [];
   return <div className="kcard at-c" data-id={r.id} {...(drag ? { draggable: true, onDragStart: (e: DragEvent) => { e.dataTransfer.setData('text/plain', r.id); e.dataTransfer.effectAllowed = 'move'; } } : {})}>
     <Ck on={false} later label="완료로 표시" onToggle={done} />
-    <button className="o" onClick={() => openRec(r.id)}><span style={{ minWidth: 0 }}><b>{r.title || '제목 없음'}</b><small {...(info.late ? { 'data-late': '' } : {})}>{f ? <i className="at-f">{when}</i> : null}{f && info.text ? ', ' : ''}{info.text || (f ? '' : isWork(r) ? '업무' : '할 일')}</small></span></button>
+    <button className="o" onClick={() => openRec(r.id)}><span style={{ minWidth: 0 }}><b>{r.title || '제목 없음'}</b>{rich
+      ? (f || chips.length ? <span className="at-m">{f ? <i className="at-b" data-k="pick">{when}</i> : null}{chips.map((c, i) => <i key={i} className="at-b" data-k={c.k}>{c.t}</i>)}</span> : <small>기한과 속성 없음</small>)
+      : <small {...(info.late ? { 'data-late': '' } : {})}>{f ? <i className="at-f">{when}</i> : null}{f && info.text ? ', ' : ''}{info.text || (f ? '' : isWork(r) ? '업무' : '할 일')}</small>}</span></button>
     <button type="button" className="nx at-fb" {...(f ? { 'data-on': '' } : {})} title={f ? `${when}. 누르면 날짜와 시간을 바꾸거나 뺄 수 있습니다` : '핵심 3가지에 추가'} aria-label={f ? `${r.title}: ${when}. 누르면 날짜와 시간을 바꾸거나 뺄 수 있습니다` : `${r.title}: 핵심 3가지에 추가하고 시간 정하기`} aria-haspopup="dialog"
       onClick={e => setPop(e.currentTarget)}><Ico k="aim" /></button>
     <button type="button" className="at-s" data-s={isWork(r) ? 'work' : 'home'} title={isWork(r) ? '개인 할 일로 옮기기' : '업무로 옮기기'} aria-label={`${r.title}: ${isWork(r) ? '업무. 누르면 개인 할 일로 옮깁니다' : '개인. 누르면 업무로 옮깁니다'}`}
@@ -120,7 +148,7 @@ function AskLine({ ids }: { ids: string[] }) {
 
 export function AllTodo() {
   useV();
-  const [view, setView] = useState(() => recall<'quad' | 'list'>('alltodo-view', 'quad')), [scope, setScope] = useState(() => recall<Scope>('alltodo-scope', 'all')), [over, setOver] = useState(-1), T = today();
+  const [view, setView] = useState(() => recall<'quad' | 'list'>('alltodo-view', 'quad')), [scope, setScope] = useState(() => recall<Scope>('alltodo-scope', 'all')), [sort, setSort] = useState(() => recall<ListSort>('alltodo-sort', 'quad')), [over, setOver] = useState(-1), T = today();
   if (!allTodoOn()) return <><div className="head"><div><h1>모든 할 일</h1></div></div><div className="body"><Empty title="업무 공간이 없습니다" action="할 일 열기" onAction={() => go('k/todo')}>개인 공간의 할 일과 업무 공간의 업무를 함께 보는 화면입니다. 업무 공간을 만들면 여기에 함께 표시됩니다.</Empty></div></>;
   const all = openTodos(), list = all.filter(r => scope === 'all' || (scope === 'work') === isWork(r)).sort(byDue), nw = all.filter(isWork).length, done = doneTodos().filter(r => scope === 'all' || (scope === 'work') === isWork(r));
   const drop = (i: number) => (e: DragEvent) => { e.preventDefault(); setOver(-1); const id = e.dataTransfer.getData('text/plain'), r = S.recs.get(id), [x, y] = CELLS[i]; if (!r || (!!r.props.imp === x && !!r.props.urg === y)) return;
@@ -129,14 +157,16 @@ export function AllTodo() {
     <div className="head"><div><h1>모든 할 일{view === 'quad' ? <Method k="eisenhower" /> : null}</h1><div className="sub">끝내지 않은 일 {all.length}건(개인 {all.length - nw}건, 업무 {nw}건)</div></div></div>
     <div className="body at">
       <div className="at-t"><Seg value={view} label="보기" options={[['quad', '매트릭스'], ['list', '리스트']]} onChange={v => { setView(v); remember('alltodo-view', v); }} />
-        <Seg value={scope} label="범위" options={[['all', '전체'], ['home', '개인'], ['work', '업무']]} onChange={v => { setScope(v); remember('alltodo-scope', v); }} /></div>
+        <Seg value={scope} label="범위" options={[['all', '전체'], ['home', '개인'], ['work', '업무']]} onChange={v => { setScope(v); remember('alltodo-scope', v); }} />
+        {view === 'list' ? <Seg value={sort} label="리스트의 순서" options={[['quad', '중요도순'], ['due', '기한순']]} onChange={v => { setSort(v); remember('alltodo-sort', v); }} /> : null}</div>
       <AskLine ids={list.map(r => r.id)} />
       {!list.length ? <Empty title="끝내지 않은 일이 없습니다" action="할 일 열기" onAction={() => go('k/todo')}>할 일이나 업무를 추가하면 여기에 함께 나옵니다.</Empty>
         : view === 'quad' ? <><div className="quad">{CELLS.map(([x, y], i) => { const C = list.filter(r => !!r.props.imp === x && !!r.props.urg === y);
           return <div key={i} className="qcell" data-q={i} {...(over === i ? { 'data-over': '' } : {})} onDragOver={e => { e.preventDefault(); if (over !== i) setOver(i); }} onDragLeave={() => setOver(-1)} onDrop={drop(i)}>
             <h3><b>{NAMES[i]}</b><span>{NOTES[i]}, {C.length}건</span></h3>{C.map(r => <Card key={r.id} r={r} T={T} drag />)}</div>; })}</div>
           <p className="cal-leg">카드를 다른 칸으로 끌면 중요도와 긴급도가 함께 바뀝니다. 네모를 누르면 완료 처리되어 여기서 사라집니다. 카드 오른쪽에 개인 할 일인지 업무인지 표시됩니다. 과녁 모양 버튼을 누르면 오늘이나 내일의 핵심 3가지에 추가하고 시간을 정할 수 있습니다. 이미 추가한 일은 같은 버튼으로 시간을 바꾸거나 뺄 수 있습니다.</p></>
-        : <div className="at-l">{list.map(r => <Card key={r.id} r={r} T={T} />)}</div>}
+        : <div className="at-l">{listGroups(list, sort, T).map((g, i) => <section key={g.name} className="at-g" data-g={sort === 'quad' ? NAMES.indexOf(g.name) : g.name === '기한 지남' ? 'late' : 'd'}>
+          <h3><b>{g.name}</b><span>{g.note ? `${g.note}, ` : ''}{g.recs.length}건</span></h3>{g.recs.map(r => <Card key={r.id} r={r} T={T} rich={sort} />)}</section>)}</div>}
       <DoneList list={done} T={T} />
     </div>
   </>;

@@ -1343,7 +1343,18 @@ p.pim-msg{display:block}
 .lrow .st[data-q]{color:var(--warn);font-weight:600}
 /* 모든 할 일(AllTodo.tsx): 개인의 할 일과 업무를 함께 보는 화면 */
 .at-t{display:flex;flex-wrap:wrap;gap:8px 12px;margin-bottom:14px}
-.at-l{display:flex;flex-direction:column;gap:8px;max-width:760px}
+.at-l{display:flex;flex-direction:column;gap:18px;max-width:760px}
+/* 리스트 보기의 묶음과 속성 알약 */
+.at-g{display:flex;flex-direction:column;gap:8px}
+.at-g h3{display:flex;align-items:baseline;gap:8px;padding:0 4px 2px;font-size:calc(13px*var(--fz));font-weight:500;border-bottom:1px solid var(--line-2)}
+.at-g h3 b{font-size:calc(14.5px*var(--fz));font-weight:650} .at-g h3 span{font-size:calc(12px*var(--fz));color:var(--ink-3)}
+.at-g[data-g="0"] h3 b{color:var(--accent)} .at-g[data-g="late"] h3 b{color:var(--bad)}
+.at-m{display:flex;flex-wrap:wrap;align-items:center;gap:4px 5px;margin-top:4px}
+.at-b{font-style:normal;padding:1px 8px;border-radius:999px;font-size:calc(11.5px*var(--fz));line-height:1.6;white-space:nowrap;background:var(--surface-2);color:var(--ink-2)}
+.at-b[data-k="pick"]{background:var(--accent-soft, var(--surface-2));color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums}
+.at-b[data-k="imp"]{background:var(--accent-soft, var(--surface-2));color:var(--accent)} .at-b[data-k="urg"],.at-b[data-k="today"]{background:var(--warn-soft, var(--surface-2));color:var(--warn)}
+.at-b[data-k="late"]{background:var(--bad-soft, var(--surface-2));color:var(--bad);font-weight:600} .at-b[data-k="wait"]{background:var(--surface-3);color:var(--ink-2)}
+.at-b[data-k="tag"]{background:none;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink-3)}
 .at-c .o{flex:1 1 0;min-width:0;text-align:left}
 .at-c small[data-late]{color:var(--bad)}
 .at-s{flex:none;padding:2px 8px;border-radius:999px;background:var(--surface-2);color:var(--ink-3);font-style:normal;font-size:calc(11.5px*var(--fz));font-weight:600}
