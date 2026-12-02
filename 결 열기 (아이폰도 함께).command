@@ -2,7 +2,8 @@
 # 같은 와이파이에 있는 아이폰과 아이패드에서도 결 앱에 들어올 수 있게 연다.
 # 집 안 네트워크에 서버가 열리므로 반드시 비밀번호를 정한다. 비밀번호는 앱 폴더의 .dev.vars 파일에만 저장된다.
 cd "$(dirname "$0")/앱" || { echo "앱 폴더를 찾지 못했습니다."; exit 1; }
-export PATH="$HOME/.local/node/bin:/opt/homebrew/bin:$PATH"
+# Claude Code는 설치 방법에 따라 ~/.local/bin, /opt/homebrew/bin, /usr/local/bin 가운데 한 곳에 놓인다
+export PATH="$HOME/.local/node/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 if lsof -nP -iTCP:8787 -sTCP:LISTEN >/dev/null 2>&1; then echo "결 앱이 이미 켜져 있습니다. 먼저 켜 둔 창을 닫고 다시 실행해 주세요."; exit 1; fi
 if [ ! -f .dev.vars ]; then
   echo "아이폰에서 들어올 때 쓸 비밀번호를 정합니다. 여덟 글자 이상으로 적어 주세요."
@@ -28,6 +29,9 @@ echo ""
 if command -v claude >/dev/null 2>&1; then
   JACHWI_TOKEN="$(sed -n 's/^TOKEN="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' .dev.vars)" node 도구/클로드다리.mjs &
   BRIDGE_PID=$!; trap 'kill $BRIDGE_PID 2>/dev/null' EXIT INT TERM HUP
+else
+  echo "Claude Code를 찾지 못해 클로드 기능은 꺼 둔 채로 켭니다. 나머지 기능은 그대로 쓸 수 있습니다."
+  echo "클로드 기능을 쓰려면 README의 「클로드 연결하기」대로 Claude Code를 설치하고 로그인한 뒤 이 창을 닫고 다시 실행해 주세요."
 fi
 # 서버는 실행용 사본(.run)으로 켠다. 코드를 고치는 중에도 켜 둔 앱이 다시 켜지거나 멈추지 않게 하려는 것이다. 기록은 그대로 .data에 있다
 npx wrangler dev -c .run/wrangler.toml --ip 0.0.0.0 --port 8787 --persist-to "$PWD/.data" --show-interactive-dev-session=false
