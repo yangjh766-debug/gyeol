@@ -4049,3 +4049,12 @@ describe('모든 할 일의 리스트: 속성 알약과 묶음', () => {
     expect(listGroups([], 'due', T)).toEqual([]);
   });
 });
+
+describe('사진을 담는 크기', () => {
+  it('화면을 찍은 그림은 크게, 찍은 사진은 예전대로 담는다', async () => {
+    const { fullSize } = await import('./store');
+    expect(fullSize('image/png')).toEqual([4096, 0.92]);
+    expect(fullSize('image/jpeg')).toEqual([2048, 0.86]);
+    expect(fullSize('')).toEqual([2048, 0.86]);
+  });
+});

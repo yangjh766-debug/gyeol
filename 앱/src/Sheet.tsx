@@ -16,6 +16,7 @@ import { prefsOf, sortByOrder } from './prefs';
 import { rollText, rollupDrill } from './rollup';
 import { authHeaders, syncNow, useSync } from './sync';
 import { Ck, Ico, isComposing, openDrill, openRec, Pic, SAMPLE, Seg, setUI, SheetCover, tintHue, useDragClose, useUI } from './ui';
+import { PhotoViewer, Shot } from './PhotoViewer';
 import { RepeatEdit, SheetChecks } from './ExecViews';
 import { setProp } from './views';
 import { DateField, Pop, RelField, Select } from './inputs';
@@ -138,7 +139,7 @@ function PropEditor({ rec, p }: { rec: Rec; p: Prop }) {
 
 export function Sheet() {
   useV();
-  const ui = useUI(), rec = ui.open ? S.recs.get(ui.open) : undefined, [md, setMd] = useState(false), [busy, setBusy] = useState(false), [more, setMore] = useState(false), [trace, setTrace] = useState(false);
+  const ui = useUI(), rec = ui.open ? S.recs.get(ui.open) : undefined, [md, setMd] = useState(false), [busy, setBusy] = useState(false), [more, setMore] = useState(false), [trace, setTrace] = useState(false), [view, setView] = useState<{ r: string; i: number } | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null), timer = useRef<any>(null), file = useRef<HTMLInputElement>(null);
   const drag = useDragClose(() => { const t = bodyRef.current, r = ui.open ? S.recs.get(ui.open) : undefined; clearTimeout(timer.current); if (t && r && t.value !== r.body) patchRec(r.id, { body: t.value, props: saveProps(r, t.value) }); setUI({ open: null }, true); });
   useEffect(() => { setMd(false); setMore(false); setTrace(false); }, [ui.open]);
@@ -188,7 +189,8 @@ export function Sheet() {
         {isChore ? <div className="btns" style={{ marginTop: 14 }}><button className="btn p" onClick={() => choreAct(rec, 'done')}>완료</button>{stack > 1 ? <button className="btn" onClick={() => choreAct(rec, 'doneAll')}>{stack}회 모두 완료</button> : null}<button className="btn" onClick={() => choreAct(rec, 'skip')}>건너뛰기</button></div> : null}
       </div></div>
       {/* 표지가 있는 종류(여행 따위)는 첫 사진이 표지이고, 사진 앱에서 가져온 나머지 사진은 아래에 보인다 */}
-      {shots.length ? <div className="shots">{shots.map(id => <div key={id} className="shot"><Pic id={id} size="full" /><button className="x" aria-label="사진 삭제" onClick={() => patchRec(rec.id, { photos: rec.photos.filter(x => x !== id) }, { undo: true })}><Ico k="x" /></button></div>)}</div> : null}
+      {shots.length ? <div className="shots" data-n={Math.min(shots.length, 3)}>{shots.map((id, i) => <Shot key={id} id={id} onOpen={() => setView({ r: rec.id, i })} onRemove={() => patchRec(rec.id, { photos: rec.photos.filter(x => x !== id) }, { undo: true })} />)}</div> : null}
+      {view && view.r === rec.id && shots[view.i] ? <PhotoViewer ids={shots} at={view.i} onClose={() => setView(null)} /> : null}
       <TidyBand rec={rec} before={flush} />
       {rec.kind === 'quiz' ? <QuizQuestion rec={rec} /> : null}
       {rec.kind === 'recipe' ? <RecipeBox rec={rec} /> : null}

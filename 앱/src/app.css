@@ -381,8 +381,22 @@ dd.haslink{flex-wrap:nowrap} dd.haslink input{flex:1;min-width:0} dd.haslink a{t
 .rate button.on{color:var(--star)}
 .rate button.half{color:transparent;-webkit-background-clip:text;background-clip:text;background-image:linear-gradient(90deg,var(--star) 50%,var(--star-off) 50%)}
 .rate .note-ex{margin-left:8px;font-variant-numeric:tabular-nums}
-.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-top:20px}
+/* 기록 창의 사진: 자르지 않고 원래 비율로 보인다. 한 장이면 창의 폭을 다 쓰고, 여러 장이면 칸을 나눈다. 누르면 크게 보기(PhotoViewer.tsx) */
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-top:20px;align-items:start}
+.shots[data-n="1"]{grid-template-columns:minmax(0,1fr)} .shots[data-n="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
 .shot{position:relative} .shot .ph{aspect-ratio:4/3;border-radius:14px}
+.shot-b{display:block;width:100%;border-radius:14px;overflow:hidden;background:var(--surface-2);cursor:zoom-in;box-shadow:inset 0 0 0 1px var(--line-2)}
+.shot-b img{display:block;width:100%;height:auto;max-height:70vh;object-fit:contain} .shot-w{display:block;aspect-ratio:4/3}
+.phv{position:fixed;inset:0;z-index:80;background:rgba(12,12,14,.92);animation:fade .18s both}
+.phv-b{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;padding:56px 16px 20px}
+.phv-b img{display:block;max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in;border-radius:6px;user-select:none}
+.phv-b[data-big]{display:block;overflow:auto;padding:0} .phv-b[data-big] img{max-width:none;max-height:none;cursor:zoom-out;border-radius:0;margin:0 auto}
+.phv-t{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));right:14px;display:flex;align-items:center;gap:8px}
+.phv-n{color:#fff;font-size:13px;font-variant-numeric:tabular-nums;padding:0 10px;height:34px;display:grid;place-items:center;border-radius:999px;background:rgba(28,28,30,.72)}
+.phv-k{height:34px;padding:0 14px;border-radius:999px;background:rgba(28,28,30,.72);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);color:#fff;font-size:13px;font-weight:500;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)} .phv-k:hover{background:rgba(60,60,64,.8)}
+.phv-k.rnd{width:34px;padding:0;display:grid;place-items:center} .phv-k svg,.phv-a svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.phv-a{position:absolute;top:50%;translate:0 -50%;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:rgba(28,28,30,.72);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);color:#fff;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.phv-a[data-d="l"]{left:14px} .phv-a[data-d="r"]{right:14px} .phv-a:hover{background:rgba(60,60,64,.8)}
 .shot .x{right:8px;top:8px;width:28px;height:28px;background:var(--scrim);color:var(--on-photo)}
 .sbody{font-family:var(--serif);font-size:calc(17.5px*var(--fz));line-height:1.95;font-weight:400;letter-spacing:-.01em;max-width:66ch;margin-top:28px;white-space:pre-wrap;min-height:60px;border-radius:6px}
 textarea.sbody{display:block;width:100%;border:0;background:transparent;resize:none;outline:none;color:var(--ink);padding:0;overflow:hidden;margin-bottom:20px}

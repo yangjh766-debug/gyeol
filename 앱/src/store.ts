@@ -463,8 +463,10 @@ async function resize(file: Blob, max: number, q: number): Promise<Blob> {
   const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d')!.drawImage(bmp, 0, 0, w, h); bmp.close?.();
   return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('사진을 바꾸지 못했습니다')), 'image/jpeg', q));
 }
+// 화면을 찍은 그림(PNG)은 표와 글자가 많아 줄이면 읽기 어렵다. 그런 그림은 긴 쪽 4096까지 그대로 두고 덜 눌러 담는다(2026-12-02). 찍은 사진은 예전처럼 2048
+export const fullSize = (type: string): [number, number] => type === 'image/png' ? [4096, 0.92] : [2048, 0.86];
 export async function addPhoto(file: Blob): Promise<string> {
-  const id = uid(), [full, thumb] = await Promise.all([resize(file, 2048, 0.86), resize(file, 520, 0.8)]);
+  const [max, q] = fullSize(file.type), id = uid(), [full, thumb] = await Promise.all([resize(file, max, q), resize(file, 520, 0.8)]);
   await db.put('blobs', { id, full, thumb }); dirty('blob', id); return id;
 }
 const urls = new Map<string, string>(), pending = new Map<string, Promise<string | null>>();
