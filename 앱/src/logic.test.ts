@@ -3239,7 +3239,7 @@ describe('자료 넣기 2: 새 기록 안의 표, 엑셀 날짜, 칸 맞춤, 제
 import { byDayMap, calIndex, calSources, cellFit, choreItems, dayItems, gcalItems, itemsOf, meetingTime, monthWeeks, movePlan, sendable, sendDraft, sendKind, srcOn, viewRange, weekBars } from './calendar';
 import { calLink, cleanSend, dayLink, gcalFromAnswer, gcalPrompt, quarterTimes, sendState, sentOf, whenKey } from './gcal';
 import { agendaTools, createTools, splitTools as pickTools, strays } from './bridgetools';
-import { agendaRangeFromAnswer, agendaRangePrompt, RANGE_MAX, rangeDays } from './plan';
+import { agendaRangeFromAnswer, agendaRangePrompt, RANGE_MAX, rangeDays, suggestStart } from './plan';
 import { EXPLORE, exploreHidden, exploreKey, exploreToggle, prefsOf as prefsOf2 } from './prefs';
 import { tabsFor as tabsFor2 } from './start';
 describe('캘린더 화면: 보일 종류와 날짜별 색인', () => {
@@ -4016,5 +4016,20 @@ describe('표의 칸 너비 조정', () => {
   it('저장된 값은 숫자만 받고, 너비만 정해도 빈 설정이 아니다', () => {
     expect(colStateOfRaw({ w: { date: 200, bad: 'x', tiny: 1 } })).toEqual({ w: { date: 200, tiny: 56 } });
     expect(emptyColState({ w: { date: 200 } })).toBe(false); expect(emptyColState({})).toBe(true);
+  });
+});
+
+describe('모든 할 일에서 핵심으로 보낼 때 권하는 시작 시각', () => {
+  it('30분 단위로 올리고 이미 놓인 블록을 피한다', () => {
+    expect(suggestStart([], 60)).toBe(540);
+    expect(suggestStart([], 60, 611)).toBe(630);
+    expect(suggestStart([{ from: 540, to: 630 }], 60)).toBe(630);
+    expect(suggestStart([{ from: 540, to: 600 }, { from: 630, to: 720 }], 60)).toBe(720);
+    expect(suggestStart([{ from: 540, to: 600 }, { from: 630, to: 720 }], 30)).toBe(600);
+  });
+  it('22시까지 자리가 없으면 정하지 않는다', () => {
+    expect(suggestStart([], 60, 1290)).toBeNull();
+    expect(suggestStart([], 60, 1260)).toBe(1260);
+    expect(suggestStart([{ from: 540, to: 1320 }], 30)).toBeNull();
   });
 });

@@ -3,13 +3,16 @@
 // 카드마다 개인인지 업무인지 표시하고, 업무는 상태와 프로젝트와 기다리는 상대를 함께 보인다. 종류 화면(KindPage)과 따로 둔 작은 화면이다.
 import { DragEvent, useRef, useState } from 'react';
 import { fmt, isDone, Rec, today } from './model';
-import { moveRec, patchRec, recsOf, S, showToast, useV } from './store';
+import { addRec, moveRec, patchRec, recsOf, S, showToast, useV } from './store';
 import { post, said, useBusy } from './Desk';
 import { useSync } from './sync';
 import { isComposing, SAMPLE } from './ui';
 import { recall, remember } from './device';
-import { Ck, Empty, go, openRec, Seg, vt } from './ui';
-import { Method } from './inputs';
+import { Ck, Empty, go, Ico, openRec, Seg, vt } from './ui';
+import { Method, Pop, Select } from './inputs';
+import { coreOf, DEFAULT_EST, FOCUS_MAX, focusOf, focusProps, parseSlot } from './focus';
+import { hm, slotText, Span, suggestStart } from './plan';
+import { addDays } from './chores';
 
 type Scope = 'all' | 'home' | 'work';
 const KINDS = ['todo', 'wtask'] as const, CELLS: [boolean, boolean][] = [[true, true], [true, false], [false, true], [false, false]];
@@ -33,13 +36,44 @@ export function todoInfo(r: Rec, T: string): { text: string; late: boolean } {
 // 기한이 가까운 순(기한이 없는 것은 뒤), 같으면 최근에 만든 순
 export const byDue = (a: Rec, b: Rec) => String(a.props.date || '9999').localeCompare(String(b.props.date || '9999')) || b.createdAt - a.createdAt;
 
+// 이 일을 핵심으로 고른 기록(오늘이나 그 뒤의 것, 일정표에만 놓은 일은 빼고)
+export const pickedAs = (id: string, T: string): Rec | undefined => recsOf('focus').find(f => !f.deleted && f.props.ref === id && f.props.side !== true && String(f.props.date || '') >= T);
+const dayWord = (d: string, T: string) => d === T ? '오늘' : d === addDays(T, 1) ? '내일' : fmt(d);
+const STARTS: [string, string][] = Array.from({ length: 33 }, (_, i) => { const t = hm(360 + i * 30); return [t, t] as [string, string]; }), ESTS: [string, string][] = [['30', '30분'], ['60', '1시간'], ['90', '1시간 반'], ['120', '2시간']];
+const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+
+// 핵심으로 보내기 창(2026-12-02, 사용자 요청): 오늘이나 내일의 핵심 3가지로 넣으면서 시작 시각과 예상 시간을 정한다. 할 일은 그대로 두고 핵심 기록을 새로 만든다(오늘 화면에서 고를 때와 같다)
+function FocusPop({ r, anchor, onClose }: { r: Rec; anchor: HTMLElement; onClose: () => void }) {
+  const T = today(), days = [T, addDays(T, 1)], all = recsOf('focus'), full = (d: string) => coreOf(all, d).length >= FOCUS_MAX;
+  const busyOf = (d: string): (Span & { title: string })[] => focusOf(all, d).flatMap(f => { const s = parseSlot(String(f.props.slot || '')); return s ? [{ from: s.from, to: s.to, title: f.title }] : []; });
+  const guess = (d: string, len: number) => { const s = suggestStart(busyOf(d), len, d === T ? Math.max(540, nowMin()) : 540); return s == null ? '' : hm(s); };
+  const [date, setDate] = useState(() => full(T) && !full(days[1]) ? days[1] : T), [est, setEst] = useState(DEFAULT_EST), [start, setStart] = useState(() => guess(full(T) && !full(days[1]) ? days[1] : T, DEFAULT_EST)), touched = useRef(false);
+  const from = start ? Number(start.slice(0, 2)) * 60 + Number(start.slice(3)) : null, slot = from == null ? null : slotText(from, Math.min(1440, from + est)), n = coreOf(all, date).length, isFull = n >= FOCUS_MAX, other = date === T ? days[1] : T;
+  const clash = from == null ? [] : busyOf(date).filter(b => b.from < from + est && from < b.to).map(b => b.title);
+  const pick = (d: string, len: number) => { setDate(d); setEst(len); if (!touched.current) setStart(guess(d, len)); };
+  const add = () => { if (isFull) return; vt(() => addRec('focus', { title: r.title, props: focusProps(r, date, est, slot ? { slot } : {}) }, { undo: true })); showToast(`${r.title}: ${dayWord(date, T)}의 핵심으로 넣었습니다${slot ? `(${slot})` : ''}`, true); onClose(); };
+  return <Pop anchor={anchor} onClose={() => onClose()} cls="menu gs-pop at-fp" title="핵심으로 보내기">
+    <div className="gs" role="dialog" aria-label="핵심으로 보내기" onKeyDown={e => { if (isComposing(e)) return; if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
+      <div className="tt-pt"><b>{r.title || '제목 없음'}</b><small>핵심 3가지로 넣고 언제 할지 정합니다. 할 일은 그대로 남습니다</small></div>
+      <div className="pe-r"><span>날짜</span><Seg value={date} label="핵심으로 넣을 날" options={[[days[0], '오늘'], [days[1], '내일']]} onChange={v => pick(v, est)} /></div>
+      <div className="pe-r"><span>시작</span><Select cls="tool" label="시작 시각" value={start} none="정하지 않음" options={STARTS} onChange={v => { touched.current = true; setStart(v || ''); }} /></div>
+      <div className="pe-r"><span>예상 시간</span><Seg value={String(est)} label="예상 시간" options={ESTS} onChange={v => pick(date, Number(v))} /></div>
+      <p className="note-ex" {...(isFull ? { role: 'alert' } : {})}>{isFull ? `${dayWord(date, T)}의 핵심이 이미 ${FOCUS_MAX}개입니다. ${full(other) ? `${dayWord(other, T)}도 ${FOCUS_MAX}개라서, 핵심 하나를 정리한 뒤에 넣을 수 있습니다.` : `${dayWord(other, T)}로 바꾸면 넣을 수 있습니다.`}` : `${dayWord(date, T)}의 핵심 ${n}개에 하나를 더합니다.${slot ? ` ${slot}에 일정표에 놓입니다.` : ' 시간은 오늘 화면의 일정표에서 나중에 정할 수 있습니다.'}${clash.length ? ` 이 시간에 다른 일이 있습니다: ${clash.slice(0, 2).join(', ')}` : ''}`}</p>
+      <div className="btns"><button className="btn sm p" disabled={isFull} onClick={add}><Ico k="aim" />핵심에 추가</button><button className="btn sm q" onClick={() => onClose()}>취소</button></div>
+    </div></Pop>;
+}
+
 function Card({ r, T, drag }: { r: Rec; T: string; drag?: boolean }) {
   const info = todoInfo(r, T), done = () => { vt(() => patchRec(r.id, { props: { status: '완료' } }, { undo: true })); showToast(`${r.title}: 완료`, true); };
+  const [pop, setPop] = useState<HTMLElement | null>(null), f = pickedAs(r.id, T), when = f ? `${dayWord(String(f.props.date), T)}의 핵심${f.props.slot ? ` ${f.props.slot}` : ''}` : '';
   return <div className="kcard at-c" data-id={r.id} {...(drag ? { draggable: true, onDragStart: (e: DragEvent) => { e.dataTransfer.setData('text/plain', r.id); e.dataTransfer.effectAllowed = 'move'; } } : {})}>
     <Ck on={false} later label="완료로 표시" onToggle={done} />
-    <button className="o" onClick={() => openRec(r.id)}><span style={{ minWidth: 0 }}><b>{r.title || '제목 없음'}</b><small {...(info.late ? { 'data-late': '' } : {})}>{info.text || (isWork(r) ? '업무' : '할 일')}</small></span></button>
+    <button className="o" onClick={() => openRec(r.id)}><span style={{ minWidth: 0 }}><b>{r.title || '제목 없음'}</b><small {...(info.late ? { 'data-late': '' } : {})}>{f ? <i className="at-f">{when}</i> : null}{f && info.text ? ', ' : ''}{info.text || (f ? '' : isWork(r) ? '업무' : '할 일')}</small></span></button>
+    <button type="button" className="nx at-fb" {...(f ? { 'data-on': '' } : {})} title={f ? `${when}. 누르면 그 기록을 엽니다` : '핵심 3가지로 보내기'} aria-label={f ? `${r.title}: ${when}. 누르면 그 기록을 엽니다` : `${r.title}: 핵심 3가지로 보내고 시간 정하기`} aria-haspopup={f ? undefined : 'dialog'}
+      onClick={e => f ? openRec(f.id) : setPop(e.currentTarget)}><Ico k="aim" /></button>
     <button type="button" className="at-s" data-s={isWork(r) ? 'work' : 'home'} title={isWork(r) ? '개인의 할 일로 옮기기' : '업무로 옮기기'} aria-label={`${r.title}: ${isWork(r) ? '업무. 누르면 개인의 할 일로 옮깁니다' : '개인. 누르면 업무로 옮깁니다'}`}
-      onClick={() => { const to = isWork(r) ? 'todo' : 'wtask', m = moveRec(r.id, to); if (m) showToast(`${r.title}: ${to === 'wtask' ? '업무로' : '개인의 할 일로'} 옮겼습니다${m.lost.length ? `. 가져가지 못한 속성: ${m.lost.join(', ')}` : ''}`, true); }}>{isWork(r) ? '업무' : '개인'}</button></div>;
+      onClick={() => { const to = isWork(r) ? 'todo' : 'wtask', m = moveRec(r.id, to); if (m) showToast(`${r.title}: ${to === 'wtask' ? '업무로' : '개인의 할 일로'} 옮겼습니다${m.lost.length ? `. 가져가지 못한 속성: ${m.lost.join(', ')}` : ''}`, true); }}>{isWork(r) ? '업무' : '개인'}</button>
+    {pop ? <FocusPop r={r} anchor={pop} onClose={() => setPop(null)} /> : null}</div>;
 }
 
 // 이 화면의 일을 두고 클로드에게 요청하기: 지금 보이는 일의 id를 함께 보내 "여기 있는 것 전부"가 통하게 한다(서버가 id를 다시 찾아 할 일과 업무만 받는다)
@@ -66,7 +100,7 @@ export function AllTodo() {
         : view === 'quad' ? <><div className="quad">{CELLS.map(([x, y], i) => { const C = list.filter(r => !!r.props.imp === x && !!r.props.urg === y);
           return <div key={i} className="qcell" data-q={i} {...(over === i ? { 'data-over': '' } : {})} onDragOver={e => { e.preventDefault(); if (over !== i) setOver(i); }} onDragLeave={() => setOver(-1)} onDrop={drop(i)}>
             <h3><b>{NAMES[i]}</b><span>{NOTES[i]}, {C.length}건</span></h3>{C.map(r => <Card key={r.id} r={r} T={T} drag />)}</div>; })}</div>
-          <p className="cal-leg">카드를 다른 칸으로 끌면 중요도와 긴급도가 함께 바뀝니다. 네모를 누르면 완료 처리되어 여기서 사라집니다. 카드 오른쪽에 개인 할 일인지 업무인지 표시됩니다.</p></>
+          <p className="cal-leg">카드를 다른 칸으로 끌면 중요도와 긴급도가 함께 바뀝니다. 네모를 누르면 완료 처리되어 여기서 사라집니다. 카드 오른쪽에 개인 할 일인지 업무인지 표시됩니다. 과녁 모양 버튼을 누르면 오늘이나 내일의 핵심 3가지로 넣고 시간을 정합니다.</p></>
         : <div className="at-l">{list.map(r => <Card key={r.id} r={r} T={T} />)}</div>}
     </div>
   </>;

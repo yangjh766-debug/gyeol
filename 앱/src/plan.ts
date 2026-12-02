@@ -114,6 +114,12 @@ export function placePicks(picks: { id: string; len: number; start?: number | nu
   return out;
 }
 
+// 모든 할 일에서 핵심으로 보낼 때 권하는 시작 시각: after(오늘이면 지금 시각, 다른 날이면 9시) 뒤의 30분 단위에서 이미 놓인 블록을 피해 len분이 비는 첫 자리. end(22시)까지 자리가 없으면 null
+export function suggestStart(busy: Span[], len: number, after = 9 * 60, end = 22 * 60): number | null {
+  for (let s = Math.ceil(Math.max(0, after) / 30) * 30; s + len <= end; s += 30) if (!busy.some(b => b.from < s + len && s < b.to)) return s;
+  return null;
+}
+
 /* ---------- 지금 할 일 ---------- */
 // 지금 시각이 블록 안에 드는 일. 끝낸 일과 마무리한 일은 뺀다. 둘이 겹치면 먼저 시작한 것
 export function nowTask(items: Rec[], now: number): Rec | null {
