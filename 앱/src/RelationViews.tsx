@@ -1,4 +1,5 @@
 // 관계의 화면: 기록 창의 관계 칸, 사람과 장소 화면, 온톨로지 화면. 계산은 relations.ts에 있고 색인은 store.ts의 relationsNow와 namesNow에서 꺼낸다(화면에서 모든 기록을 다시 훑지 않는다).
+import { TASK_KINDS, WORK_KIND } from './worklog';
 import { projectKnowOf } from './StitchViews';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fmt, josa, Prop, Rec, relIds, today } from './model';
@@ -35,6 +36,7 @@ export function boxedIds(rec: Rec): Set<string> {
   if (rec.kind === 'meeting') for (const r of fromMeeting(allRecs(), rec.id)) s.add(r.id);
   if (rec.kind === 'wproject' && rec.title) { const v = projectView(rec, projectsNow(), S.kinds.get('wtask'), today()); for (const r of [...v.open, ...v.done, ...v.decisions, ...v.meetings, ...projectKnowOf(rec).flatMap(g => g.recs)]) s.add(r.id); } // 프로젝트 화면의 지식과 연결된 기록(StitchViews.tsx)도 뺀다
   if (rec.kind === 'focus' && typeof rec.props.ref === 'string') s.add(rec.props.ref);
+  if (TASK_KINDS.includes(rec.kind)) for (const w of recsOf(WORK_KIND)) if (Array.isArray(w.props.wtasks) && w.props.wtasks.includes(rec.id)) s.add(w.id); // 클로드와 한 작업 칸(WorkLogViews.tsx)
   for (const p of S.kinds.get(rec.kind)?.props || []) if (p.type === 'rel') for (const id of relIds(rec.props[p.key])) s.add(id); // 관계 속성의 칸이 이미 보여 주는 기록
   return s;
 }

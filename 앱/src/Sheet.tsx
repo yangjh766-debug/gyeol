@@ -40,6 +40,7 @@ import { TODO_FROM } from './stitch';
 import { FavStar } from './FavViews';
 import { SendButton } from './GcalViews';
 import { DocBox } from './DocViews';
+import { WorkBox } from './WorkLogViews';
 import { sendable } from './calendar';
 // 비어 있으면 접어 두는 지식 종류의 공통 속성
 const KNOW_FOLD = ['type', 'by', 'status', 'prio', 'gist'];
@@ -200,6 +201,7 @@ export function Sheet() {
       {rec.kind === 'wpack' ? <PackBox rec={rec} /> : null}
       {rec.kind === 'trip' ? <TripBox rec={rec} before={flush} /> : null}
       <DocBox rec={rec} />
+      <WorkBox rec={rec} before={flush} />
       {rec.kind === 'dinner' && rec.props.date === today() && rec.props.state === '추천' ? <div className="quiz-q dn"><DinnerActions d={rec} /></div> : null}
       <Editor rec={rec} taRef={bodyRef} linked={links.out} onInput={onBody} onLeave={flush} onLink={x => { flush(); openRec(x.id); }}
         placeholder={rec.kind === 'quiz' ? '내 답과 이유를 적습니다. 막히면 확실히 아는 것과 추측하는 것을 한 줄씩 써 봅니다.' : rec.kind === 'meeting' ? '결정, 할 일, 메모를 적습니다.' : rec.kind === 'wpack' ? '항목을 목록으로 적습니다. 한 줄에 "- 항목 이름, 기준일에서 며칠 뒤, 담당" 순서로 적습니다.' : rec.kind === 'recipe' || rec.kind === 'dinner' ? '조리 순서를 입력합니다. 줄 맨 앞에 1. 을 입력하면 번호 목록이 됩니다.' : '여기에 적습니다. [[제목]]처럼 적으면 다른 기록과 연결됩니다.'} />

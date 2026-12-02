@@ -170,7 +170,11 @@ export const docStatsNow = (): DocStats => { derive(); if (dsv !== version) { ds
 let swstate: SweepState | null = null;
 export const sweepNow = (): SweepState | null => swstate;
 export function setSweepState(d: unknown, keep = true) { const s = sweepStateOf(d); if (!s || (swstate && swstate.updatedAt > s.updatedAt)) return; swstate = s; if (keep) db.put('meta', s, 'sweepstate').catch(() => {}); bump(); }
+// 작업 기록 창구(worklog.ts)에 Claude Code가 마지막으로 연결한 때. 서버가 pull 문서(id는 worklink)로 적은 것을 동기화로 받는다
+let wlAt = 0;
+export const workLinkAt = (): number => wlAt;
 export function setPull(d: unknown, keep = true) {
+  if ((d as any)?.id === 'worklink') { const at = Number((d as any).at) || 0; if (at > wlAt) { wlAt = at; if (keep) db.put('meta', { id: 'worklink', at, updatedAt: at }, 'worklink').catch(() => {}); bump(); } return; }
   if ((d as any)?.id === 'docs') return setDocsState(d, keep);
   if ((d as any)?.id === 'sweep') return setSweepState(d, keep);
   const s = pullStateOf(d), old = s ? pulls.get(s.id) : null; if (!s || (old && old.updatedAt > s.updatedAt)) return;
@@ -200,6 +204,7 @@ export async function init() {
   for (const d of Array.isArray(pl) ? pl : []) { const x = pullStateOf(d); if (x) pulls.set(x.id, x); }
   dstate = docsStateOf(await db.get<unknown>('meta', 'docstate').catch(() => null));
   swstate = sweepStateOf(await db.get<unknown>('meta', 'sweepstate').catch(() => null));
+  wlAt = Number((await db.get<any>('meta', 'worklink').catch(() => null))?.at) || 0;
   const defs = builtinKinds();
   for (const k of defs) S.kinds.set(k.id, k);
   // 업무 공간의 종류는 만든 차례(업무, 프로젝트, 회사, 결정 기록)로 둔다. 기기 저장소는 id 순서로 돌려주므로 다시 열 때마다 메뉴 순서가 뒤집히지 않게 맞춘다

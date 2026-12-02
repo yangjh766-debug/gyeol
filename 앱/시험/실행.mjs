@@ -14,7 +14,7 @@ if (ok) {
     let up = false;
     for (let i = 0; i < 40 && !up; i++) { await new Promise(r => setTimeout(r, 1000)); up = await fetch(URL + 'api/ping', { headers: { Authorization: 'Bearer dev' } }).then(r => r.ok, () => false); }
     if (!up) throw new Error('시험용 서버가 뜨지 않았습니다');
-    for (const f of ['화면.cjs', '내보내기.mjs', '맞추기.cjs', '백업.mjs', '만건.cjs', '클로드창구.mjs', '업무.mjs', '단축어.mjs']) { console.log(`\n=== ${f} ===`); if (!run('node', [join(here, f)])) ok = false; }
+    for (const f of ['화면.cjs', '내보내기.mjs', '맞추기.cjs', '백업.mjs', '만건.cjs', '클로드창구.mjs', '업무.mjs', '단축어.mjs', '작업기록.mjs']) { console.log(`\n=== ${f} ===`); if (!run('node', [join(here, f)])) ok = false; }
   } catch (e) { console.error(e.message); ok = false; }
   server.kill('SIGTERM');
   await new Promise(r => setTimeout(r, 800));

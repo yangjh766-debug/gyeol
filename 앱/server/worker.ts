@@ -41,6 +41,7 @@ import { NOTE_QUIET_MS, notePlan, noteReport, SMS_BACK_MS, smsPlan, smsReport } 
 import { checkSweep, slotKey, slotOpen, SWEEP_BATCH, SWEEP_QUIET_MS, sweepDue, sweepItems, sweepPrompt, sweepProps, sweepQueue, sweepReport, sweepSlot, sweepStateOf, usedTags } from '../src/sweep';
 import { checkDocRead, cleanRoots, cleanTexts, docId, docRec, docsPrompt, docsStateOf, docStats, FILE_KIND, FLINKS, goneRec, HEAD_CHARS, Listed, READ_BATCH, readFail, ReadItem, readPatch, readQueue, resolveLinks, SCAN_ROUND, SCAN_ROUND_AUTO, scanPlan, scanReport, srcOf, usedTopics } from '../src/docs';
 import { exportOntology } from '../src/docgraph';
+import { cleanWork, fileRecIds, findTasks, findWork, recentWork, resolveTasks, taskBrief, WORK_GUIDE, WORK_KIND, workDoc, workMarkdown } from '../src/worklog';
 import { BATCH_MAX, EXPORT_FILES, FILES_MAX } from '../src/docfiles';
 import { childIndex, newTableKind, PARENT, parentOf, rowPlace, tableIds, tableMarkdown, tablesOf, TABLES } from '../src/rectable';
 import { checkTable, checkText, cleanSummary, ingestPrompt, newKindOf, propsOf, relShareOf, rowKey, rulePlan as ingestRule, TablePlan, targetKind, textRule, titleIndex, typeOf } from '../src/ingest';
@@ -1284,18 +1285,59 @@ async function capture(req: Request, env: Env, url: URL): Promise<Response> {
   } catch (e: any) { capSeen.delete(key); return say('저장하지 못했습니다: ' + String(e?.message || e), 500); }
 }
 
+/* 작업 기록 창구(/mcp/work, 2026-12-02. 사용자 요청: 다른 폴더에서 클로드와 한 일이 결에 쌓이게). 계산은 worklog.ts.
+   사용자의 Claude Code에 사용자 범위로 등록해 어느 폴더의 세션에서나 보이는 창구라서 좁게 둔다: 도구는 셋뿐이고,
+   읽는 것은 작업 기록과 할 일, 업무, 프로젝트의 제목과 상태와 기한까지다. 일기, 가계부, 메모 같은 다른 기록은 이 창구로 읽거나 고칠 수 없다.
+   쓰는 것은 작업 기록 종류의 기록뿐이다(할 일의 상태를 바꾸지 않고 다른 기록을 만들지 않는다). 다리가 쓰는 /mcp와는 따로다. */
+const WORK_TOOLS = [
+  { name: 'log_work', description: '사용자와 Claude Code에서 한 일 한 덩어리를 결 앱에 작업 기록으로 남긴다. 같은 세션에서 일이 이어져 다시 남길 때는 처음에 받은 id를 주면 그 기록을 고친다(이은 일과 파일은 더해진다). 대화에 없는 사실은 적지 않는다. 비밀번호, 인증 값, 주민등록번호, 계좌번호와 카드 번호는 적지 않는다.', inputSchema: { type: 'object', properties: {
+    title: { type: 'string', description: '한 일을 한 줄로(120자 안쪽). 예: 실사 질의서 답변 초안 작성' },
+    summary: { type: 'string', description: '본문(마크다운). 무엇을 왜 했는지, 어떻게 했는지(쓴 방법과 순서, 막힌 곳과 푼 방법), 결정한 것과 근거, 남은 일과 사용자가 정할 것을 제목 줄(##)로 나눠 적는다. 다룬 파일은 여기에 적지 말고 files로 준다' },
+    gist: { type: 'string', description: '한 줄 요약(200자 안쪽)' },
+    files: { type: 'array', description: '다룬 파일(60개까지). 읽기만 한 참고 자료보다 만들거나 고친 파일과 근거가 된 파일을 준다', items: { type: 'object', properties: { path: { type: 'string', description: '파일의 전체 경로' }, note: { type: 'string', description: '그 파일로 한 일 한 줄. 예: 답변 초안 작성, 숫자의 근거로 읽음' } }, required: ['path'] } },
+    tasks: { type: 'array', items: { type: 'string' }, description: '이 일에 해당하는 할 일, 업무, 프로젝트의 id(find_tasks가 준 것). 제목을 줘도 찾는다. 없으면 비운다' },
+    folder: { type: 'string', description: '일한 폴더의 전체 경로(작업 폴더)' },
+    people: { type: 'array', items: { type: 'string' }, description: '이 일에 얽힌 사람의 이름(요청한 사람, 받을 사람). 대화에 나온 이름만' },
+    tags: { type: 'array', items: { type: 'string' }, description: '주제 태그(짧은 명사, 여덟 개까지)' },
+    date: { type: 'string', description: 'YYYY-MM-DD. 주지 않으면 오늘' },
+    tool: { type: 'string', description: 'Claude Code(기본), Claude, 코덱스, 기타 가운데 하나' },
+    id: { type: 'string', description: '이미 남긴 작업 기록을 고칠 때만. 그 기록의 id' } }, required: ['title', 'summary'] } },
+  { name: 'find_tasks', description: '작업 기록을 이을 할 일, 업무, 프로젝트를 제목으로 찾는다. 제목, 상태, 기한, 프로젝트만 돌려준다. 낱말을 주지 않으면 완료하지 않은 할 일과 업무를 기한이 가까운 순으로 준다.', inputSchema: { type: 'object', properties: { query: { type: 'string', description: '제목에서 찾을 낱말. 띄어 쓰면 모두 들어 있는 것만' }, limit: { type: 'number', description: '기본 20, 최대 50' } } } },
+  { name: 'recent_work', description: '지난 작업 기록을 최근 것부터 읽는다. 같은 폴더(위아래 폴더 포함), 같은 일, 낱말로 좁힌다. 일을 이어서 할 때 지난번에 어디까지 했고 무엇을 정했는지 볼 때 쓴다.', inputSchema: { type: 'object', properties: { folder: { type: 'string', description: '폴더의 전체 경로' }, task: { type: 'string', description: '할 일, 업무, 프로젝트의 id' }, query: { type: 'string', description: '제목과 본문에서 찾을 낱말' }, limit: { type: 'number', description: '기본 5, 최대 20' } } } },
+];
+// 이 창구에 Claude Code가 마지막으로 연결한 때(설정 화면이 보인다). 10분에 한 번만 적는다
+let workSeenAt = 0;
+async function workSeen(env: Env) { const now = Date.now(); if (now - workSeenAt < 600000) return; workSeenAt = now; await pullPut(env, { id: 'worklink', updatedAt: now, at: now } as any).catch(() => {}); }
+async function callWork(env: Env, name: string, a: any): Promise<string> {
+  const { recs, kinds } = await loadAll(env), byId = new Map(recs.map(r => [r.id, r]));
+  if (name === 'find_tasks') { const list = findTasks(recs, kinds, String(a.query || ''), Number(a.limit) || 20); return list.length ? JSON.stringify(list.map(r => taskBrief(r, kinds)), null, 1) : '찾은 일이 없습니다. 낱말을 줄이거나 바꿔 보세요. 해당하는 일이 없으면 tasks를 비우고 남깁니다.'; }
+  if (name === 'recent_work') { const list = recentWork(recs, { folder: typeof a.folder === 'string' ? a.folder : '', task: typeof a.task === 'string' ? a.task : '', query: typeof a.query === 'string' ? a.query : '', limit: Number(a.limit) || 5 }); return list.length ? list.map(r => workMarkdown(r, id => byId.get(id)?.title || '')).join('\n\n---\n\n') : '조건에 맞는 작업 기록이 없습니다.'; }
+  if (name === 'log_work') {
+    const k = kinds.get(WORK_KIND); if (!k || k.hidden) throw new Error('작업 기록 종류가 없습니다(사용자가 지웠을 수 있습니다). 남기지 않고 사용자에게 알려 주세요.');
+    const c = cleanWork(a, kstToday()); if (!c.ok) throw new Error(c.why);
+    const v = c.value, t = resolveTasks(v.tasks, recs, kinds), old = findWork(recs, v), d = workDoc(v, t.ids, fileRecIds(v.files, recs), old), now = Date.now();
+    const r: Rec = old ? { ...old, title: d.title, body: d.body, props: { ...old.props, ...d.props }, updatedAt: now, cAt: now }
+      : { id: crypto.randomUUID(), kind: WORK_KIND, title: d.title, body: d.body, props: { ...Object.fromEntries(k.props.map(p => [p.key, p.type === 'tags' ? [] : null])), ...d.props }, photos: [], createdAt: now, updatedAt: now, cAt: now, owner: 'claude', space: 'home' };
+    await upsert(env, [{ type: 'rec', id: r.id, doc: r, updatedAt: now }]);
+    const linked = t.ids.map(id => byId.get(id)?.title).filter(Boolean);
+    return `작업 기록을 ${old ? '고쳤습니다' : '남겼습니다'}: "${r.title}" (id ${r.id}).${linked.length ? ` 이은 일: ${linked.join(', ')}.` : ' 이은 일은 없습니다.'}${t.missed.length ? ` 찾지 못한 일: ${t.missed.join(', ')}. find_tasks로 찾아 id를 주면 이 기록에 더할 수 있습니다.` : ''} 같은 세션에서 다시 남길 때는 이 id를 주세요.`;
+  }
+  throw new Error('이 창구에 없는 도구입니다: ' + name);
+}
+
 // MCP(Streamable HTTP). 상태를 두지 않고 요청 하나에 답 하나를 JSON으로 돌려준다.
-async function mcp(req: Request, env: Env): Promise<Response> {
+async function mcp(req: Request, env: Env, work = false): Promise<Response> {
   if (req.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
   const msg: any = await req.json().catch(() => null);
   if (!msg) return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON을 읽지 못했습니다' } }, 400);
   const one = async (m: any) => {
     if (m.id === undefined || m.id === null) return null; // 알림에는 답하지 않는다
     try {
-      if (m.method === 'initialize') return { jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'jachwi', title: '결', version: '1.3.2' }, instructions: '결 앱은 사용자의 개인 기록 공간이다(일기, 영화와 책과 음악, 가계부, 할 일, 집안일, 회의록, 메모). 표지를 붙일 때는 find_cover로 후보를 받아 set_cover로 붙인다. 기록을 만들거나 고치기 전에 list_kinds로 속성 이름을 확인한다. 사용자가 시키지 않은 기록은 지우거나 덮어쓰지 않는다. 일기 초안을 쓸 때는 day_footprint로 재료를 모은다. 메모에는 단계 속성이 있다(임시, 문헌, 영구, 구조. 비어 있으면 임시). 메모끼리는 본문의 [[제목]]으로 연결한다. 요리: 재료는 add_foods로 한 번에 등록하고, 사진은 get_photo로 보고, 레시피 링크는 read_link로 읽는다. 사진에서 읽지 못한 날짜나 링크에 없는 레시피는 지어내지 않는다. 손글씨 사진에서 옮겨 적은 글은 add_handwriting으로 넣고, 읽지 못한 단어는 [?]로 적는다. 회의록을 get_record로 열면 그 회의에서 나온 할 일이 아래에 함께 나온다. 기록 사이의 관계(프로젝트, 본문 연결, 회의에서 나옴, 출처 따위)는 get_relations로, 사람이나 장소 이름으로 이어진 기록은 find_by_name으로 읽는다. 사용자가 자료(표나 목록)를 표로 만들어 달라고 하면 list_kinds로 같은 내용을 담는 종류가 있는지 먼저 보고, 있으면 add_rows로 그 종류에 넣고, 없으면 create_table로 표를 만든 뒤 add_rows로 줄을 넣는다(어느 기록 안에 두라고 하면 parent에 그 기록의 id). 칸 이름은 짧은 한국어로, 유형은 값에 맞게(가짓수가 적으면 선택, 쉼표로 나뉜 짧은 값이면 태그) 정한다. 줄 값은 자료에 있는 그대로 넣고 지어내지 않는다. 표나 종류를 칸반, 캘린더, 리스트 같은 다른 보기로 보여 달라거나 정렬과 필터를 바꿔 달라고 하면 set_view로 그 표의 보기 설정만 바꾸고 기록은 고치지 않는다. 가계부: 카드 문자로 들어오는 지출은 같은 가맹점의 가장 최근 지출에 적힌 분류, 태그, 제목을 저절로 따른다. 사용자가 어느 가맹점의 지출을 앞으로 일관되게 반영해 달라고 하면, 그 가맹점의 가장 최근 지출을 update_record로 원하는 분류와 태그로 고치고 다음부터 같은 가맹점은 그대로 들어온다고 알린다. 기록의 종류를 바꿔 달라는 요청(개인의 할 일을 업무로 따위)은 move_record로 한다. 가맹점 이름에 어떤 말이 들어 있으면 늘 같은 분류로 넣어 달라는 요청(예: CU는 앞으로 편의점으로)은 set_spend_rule로 규칙을 만든다(분류가 선택지에 없으면 함께 더해진다). 분류 같은 선택 속성에 선택지만 더해 달라는 요청은 add_options로 한다. 선택지를 지우거나 이름을 바꾸는 일, 속성을 더하거나 지우는 일은 도구가 없으니 설정이나 표 머리의 칸 메뉴에서 직접 하도록 안내한다. 기록 안의 표는 get_record로 그 기록의 표 이름을 보고 parent에 그 기록의 id를 준다. 쓸 수 있는 보기와 지금 보기는 list_kinds의 보기에 있다.' } };
+      if (m.method === 'initialize' && !work) return { jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'jachwi', title: '결', version: '1.4.0' }, instructions: '결 앱은 사용자의 개인 기록 공간이다(일기, 영화와 책과 음악, 가계부, 할 일, 집안일, 회의록, 메모). 표지를 붙일 때는 find_cover로 후보를 받아 set_cover로 붙인다. 기록을 만들거나 고치기 전에 list_kinds로 속성 이름을 확인한다. 사용자가 시키지 않은 기록은 지우거나 덮어쓰지 않는다. 일기 초안을 쓸 때는 day_footprint로 재료를 모은다. 메모에는 단계 속성이 있다(임시, 문헌, 영구, 구조. 비어 있으면 임시). 메모끼리는 본문의 [[제목]]으로 연결한다. 요리: 재료는 add_foods로 한 번에 등록하고, 사진은 get_photo로 보고, 레시피 링크는 read_link로 읽는다. 사진에서 읽지 못한 날짜나 링크에 없는 레시피는 지어내지 않는다. 손글씨 사진에서 옮겨 적은 글은 add_handwriting으로 넣고, 읽지 못한 단어는 [?]로 적는다. 회의록을 get_record로 열면 그 회의에서 나온 할 일이 아래에 함께 나온다. 기록 사이의 관계(프로젝트, 본문 연결, 회의에서 나옴, 출처 따위)는 get_relations로, 사람이나 장소 이름으로 이어진 기록은 find_by_name으로 읽는다. 사용자가 자료(표나 목록)를 표로 만들어 달라고 하면 list_kinds로 같은 내용을 담는 종류가 있는지 먼저 보고, 있으면 add_rows로 그 종류에 넣고, 없으면 create_table로 표를 만든 뒤 add_rows로 줄을 넣는다(어느 기록 안에 두라고 하면 parent에 그 기록의 id). 칸 이름은 짧은 한국어로, 유형은 값에 맞게(가짓수가 적으면 선택, 쉼표로 나뉜 짧은 값이면 태그) 정한다. 줄 값은 자료에 있는 그대로 넣고 지어내지 않는다. 표나 종류를 칸반, 캘린더, 리스트 같은 다른 보기로 보여 달라거나 정렬과 필터를 바꿔 달라고 하면 set_view로 그 표의 보기 설정만 바꾸고 기록은 고치지 않는다. 가계부: 카드 문자로 들어오는 지출은 같은 가맹점의 가장 최근 지출에 적힌 분류, 태그, 제목을 저절로 따른다. 사용자가 어느 가맹점의 지출을 앞으로 일관되게 반영해 달라고 하면, 그 가맹점의 가장 최근 지출을 update_record로 원하는 분류와 태그로 고치고 다음부터 같은 가맹점은 그대로 들어온다고 알린다. 기록의 종류를 바꿔 달라는 요청(개인의 할 일을 업무로 따위)은 move_record로 한다. 가맹점 이름에 어떤 말이 들어 있으면 늘 같은 분류로 넣어 달라는 요청(예: CU는 앞으로 편의점으로)은 set_spend_rule로 규칙을 만든다(분류가 선택지에 없으면 함께 더해진다). 분류 같은 선택 속성에 선택지만 더해 달라는 요청은 add_options로 한다. 선택지를 지우거나 이름을 바꾸는 일, 속성을 더하거나 지우는 일은 도구가 없으니 설정이나 표 머리의 칸 메뉴에서 직접 하도록 안내한다. 기록 안의 표는 get_record로 그 기록의 표 이름을 보고 parent에 그 기록의 id를 준다. 쓸 수 있는 보기와 지금 보기는 list_kinds의 보기에 있다.' } };
       if (m.method === 'ping') return { jsonrpc: '2.0', id: m.id, result: {} };
-      if (m.method === 'tools/list') return { jsonrpc: '2.0', id: m.id, result: { tools: TOOLS } };
-      if (m.method === 'tools/call') { try { const out = await callTool(env, m.params?.name, m.params?.arguments || {}); return { jsonrpc: '2.0', id: m.id, result: typeof out === 'string' ? { content: [{ type: 'text', text: out }] } : out }; } catch (e: any) { return { jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: String(e?.message || e) }], isError: true } }; } }
+      if (work && m.method === 'initialize') { await workSeen(env); return { jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'gyeol-work', title: '결 작업 기록', version: '1.4.0' }, instructions: WORK_GUIDE } }; }
+      if (m.method === 'tools/list') return { jsonrpc: '2.0', id: m.id, result: { tools: work ? WORK_TOOLS : TOOLS } };
+      if (m.method === 'tools/call') { try { const out = work ? await callWork(env, m.params?.name, m.params?.arguments || {}) : await callTool(env, m.params?.name, m.params?.arguments || {}); return { jsonrpc: '2.0', id: m.id, result: typeof out === 'string' ? { content: [{ type: 'text', text: out }] } : out }; } catch (e: any) { return { jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: String(e?.message || e) }], isError: true } }; } }
       return { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: '지원하지 않는 요청입니다: ' + m.method } };
     } catch (e: any) { return { jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String(e?.message || e) } }; }
   };
@@ -1306,7 +1348,7 @@ async function mcp(req: Request, env: Env): Promise<Response> {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url), path = url.pathname;
-    if (!path.startsWith('/api/') && path !== '/mcp') return env.ASSETS.fetch(req);
+    if (!path.startsWith('/api/') && path !== '/mcp' && path !== '/mcp/work') return env.ASSETS.fetch(req);
     // 다른 웹 사이트가 보낸 요청은 비밀번호를 보기 전에 거른다(origin.ts). 화면 파일은 누구에게나 같은 것이라 거르지 않는다
     const block = originBlock({ host: req.headers.get('Host') || url.host, proto: url.protocol, origin: req.headers.get('Origin') || '', site: req.headers.get('Sec-Fetch-Site') || '', open: !!env.TOKEN && env.TOKEN !== 'dev' });
     if (block) return json({ error: block }, 403);
@@ -1315,6 +1357,7 @@ export default {
     if (given !== token) return json({ error: '비밀번호가 맞지 않습니다' }, 401);
     await setup(env);
     if (path === '/mcp') return mcp(req, env);
+    if (path === '/mcp/work') return mcp(req, env, true); // 다른 폴더의 Claude Code 세션이 쓰는 좁은 창구(작업 기록)
     if (path === '/api/ping') return json({ ok: true, now: Date.now() });
     if (path === '/api/auto/due') { // 다리가 물어보면 지금 할 자동화 일을 알려 준다. 켜고 끄기와 실행 시각은 설정에 있고, 판단은 prefs.ts의 autoJobs가 한다
       const { recs, kinds, settings, gone } = await loadAll(env), T = kstToday(), hidden = prefsOf(settings).hidden, hour = Number(url.searchParams.get('hour')) || 0, dow = Number(url.searchParams.get('dow')), fc = recs.filter(r => r.kind === 'focus'), weekAgo = new Date(Date.parse(T) - 5 * 86400000).toISOString().slice(0, 10);

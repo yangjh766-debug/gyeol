@@ -656,7 +656,7 @@ describe('처음 열 때 고르기', () => {
   it('묶음에 든 종류는 모두 기본 종류이고 겹치지 않는다', () => {
     expect(new Set(ALL).size).toBe(ALL.length); for (const k of ALL) expect(kinds.has(k)).toBe(true);
     // 묶음에 들지 않는 기본 종류: 핵심 3가지(할 일을 따라 켜지고 꺼진다), 수신함(늘 켜져 있다), 클로드 요청(늘 따로 다룬다)
-    expect(builtinKinds().map(k => k.id).filter(k => !ALL.includes(k))).toEqual(['focus', 'inbox', 'person', 'place', 'file', 'ask']); // 사람과 장소는 사람과 장소 화면에서 만든다. 파일은 설정에 넣은 폴더의 문서를 서버가 넣는다(docs.ts)
+    expect(builtinKinds().map(k => k.id).filter(k => !ALL.includes(k))).toEqual(['focus', 'inbox', 'person', 'place', 'file', 'ask', 'worklog']); // 사람과 장소는 사람과 장소 화면에서 만든다. 파일은 설정에 넣은 폴더의 문서를 서버가 넣는다(docs.ts). 작업 기록은 Claude Code의 세션이 넣는다(worklog.ts)
     expect(shownIn('focus', ['todo'])).toBe(false); expect(shownIn('focus', [])).toBe(true); expect(shownIn('focus', ['focus'])).toBe(false); expect(shownIn('inbox', ['todo', 'note'])).toBe(true);
   });
   it('고른 묶음만 남기고 나머지 종류를 숨긴다', () => {

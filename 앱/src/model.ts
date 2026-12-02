@@ -146,6 +146,9 @@ export function builtinKinds(): Kind[] {
     // 앱에서 클로드에게 보낸 요청과 클로드의 보고. 제목이 요청, 본문이 보고다
     // 결과(res, 2026-12-02): 요청이 어떻게 끝났는지. 서버가 보고를 받을 때 채운다(askres.ts. 선택지는 그곳의 ASK_RES와 같아야 한다). 할 수 없음만 모으면 도구가 없어 하지 못한 일의 목록이 된다
     k('ask', '클로드 요청', '클로드', 'none', ['list', 'table', 'board'], [p('status', '상태', 'select', ['대기', '진행 중', '확인 필요', '완료']), p('target', '대상', 'text'), DATE, p('res', '결과', 'select', ['처리함', '확인 필요', '할 수 없음'])]),
+    // 작업 기록(2026-12-02, worklog.ts): 다른 폴더의 Claude Code 세션에서 클로드와 한 일. 세션이 서버의 /mcp/work로 넣는다. 제목이 한 일, 본문이 어떻게 했는지다.
+    // 숨은 값: wdir(일한 폴더의 경로), wfiles(다룬 파일), wtasks(이은 할 일, 업무, 프로젝트), wdocs(다룬 파일 가운데 파일 기록). 클로드 요청처럼 두 공간에 보이고 기록이 생긴 뒤에만 메뉴에 나온다
+    k('worklog', '작업 기록', '클로드', 'none', ['list', 'table', 'calendar'], [DATE, p('dir', '폴더', 'text'), p('tool', '도구', 'select', ['Claude Code', 'Claude', '코덱스', '기타']), { key: 'gist', name: '한 줄 요약', type: 'text' }, p('people', '사람', 'tags'), TAGS]),
   ];
 }
 

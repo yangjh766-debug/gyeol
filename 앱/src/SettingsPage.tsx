@@ -25,7 +25,7 @@ import { backupDoc, photoIds, photoPath, RECS_FILE } from './backup';
 import { readBackupZip } from './restore';
 import { ZipEntry, zipData, ZipWriter } from './zip';
 import { NotesSettings, RemindSettings, settingsJump, SmsSettings, SpendRules } from './PullViews';
-import { ClaudeLink } from './ClaudeLink';
+import { ClaudeLink, WorkLink } from './ClaudeLink';
 import pkg from '../package.json';
 const APP_VERSION: string = pkg.version;
 import { DocsSettings } from './DocViews';
@@ -264,6 +264,7 @@ function Data({ run, busy }: { run: (label: string, f: () => Promise<string>) =>
   return <>
     {SAMPLE ? <><section><h2>샘플 버전</h2><p>샘플 버전은 서버 없이 사용할 수 있습니다. 기록은 이 브라우저에만 저장되고, 동기화와 내보내기는 쓸 수 없습니다.</p></section><ShortcutGuide /><NotesSettings /><DocsSettings /></> : <>
       <ClaudeLink copy={async (text, what) => showToast(await copyText(text) ? `${josa(what, '을')} 복사했습니다` : '복사하지 못했습니다. 명령을 길게 눌러 직접 복사해 주세요.')} />
+      <WorkLink copy={async (text, what) => showToast(await copyText(text) ? `${josa(what, '을')} 복사했습니다` : '복사하지 못했습니다. 명령을 길게 눌러 직접 복사해 주세요.')} />
       <section><h2>동기화</h2><p>{SYNC_TEXT[sync]}{sync === 'ok' && lastSync() ? ` 마지막 동기화는 ${new Date(lastSync()).toLocaleTimeString('ko-KR')}입니다.` : ''}</p>
         <div className="form"><input ref={tok} type="password" defaultValue={getToken() === 'dev' ? '' : getToken()} placeholder="서버 비밀번호(맥에서만 쓸 때는 비워 둡니다)" aria-label="서버 비밀번호" /><button className="btn" onClick={() => { setToken(tok.current!.value.trim() || 'dev'); showToast('비밀번호를 변경하고 다시 동기화합니다'); }}>비밀번호 저장</button><button className="btn" onClick={() => syncNow()}>지금 동기화</button></div></section>
       <ShortcutGuide />

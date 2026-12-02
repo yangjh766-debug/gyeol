@@ -37,6 +37,8 @@ export const HIDDEN_RELS: { key: string; name: string; kinds?: string[]; sub?: b
   { key: 'targetId', name: '요청 대상', kinds: ['ask'] },         // 클로드 요청의 대상 기록
   { key: 'flinks', name: '문서 연결', kinds: ['file'] },          // 파일 기록(docs.ts): 문서의 [[제목]]과 상대 경로 링크가 가리키는 다른 문서. 규칙으로 찾는다
   { key: 'frefs', name: '문서에 나옴', kinds: ['file'] },         // 파일 기록: 문서에 이름이 나오는 프로젝트, 회사, 장소 기록(아는 이름, relfill.ts). 사람은 사람 칸(people)의 이름으로 잇는다
+  { key: 'wtasks', name: '작업한 일', kinds: ['worklog'] },   // 작업 기록(worklog.ts): 클로드와 한 작업이 해당하는 할 일, 업무, 프로젝트
+  { key: 'wdocs', name: '다룬 문서', kinds: ['worklog'] },    // 작업 기록: 다룬 파일 가운데 파일 기록으로 있는 것
 ];
 // 다른 종류의 기록을 값으로 쓰는 속성. 값이 제목인 것: from이 붙은 선택 속성과, 계산 칸이 속성으로 잇는 것(값이 그 종류의 제목이어야 계산된다).
 // 값이 id인 것(byId): 관계 유형 속성. 둘을 같은 모양으로 읽어 관계 색인에 넣는다
@@ -174,6 +176,7 @@ export const NAME_FIELDS: { kind: string; key: string; place?: boolean }[] = [
   { kind: 'diary', key: 'people' }, { kind: 'meeting', key: 'people' }, { kind: 'trip', key: 'people' }, { kind: 'todo', key: 'who' },
   { kind: 'wtask', key: 'who' }, { kind: 'wtask', key: 'waitWho' }, { kind: 'worg', key: 'person' }, { kind: 'trip', key: 'place', place: true },
   { kind: 'event', key: 'people' }, { kind: 'event', key: 'place', place: true }, // 일정(2026-12-01): 만난 사람과 장소
+  { kind: 'worklog', key: 'people' }, // 작업 기록(2026-12-02): 그 일에 얽힌 사람
 ];
 // 사람의 이름으로 보지 않는 값: 나 자신, 클로드, 담당의 구분(팀, 외부)
 export const NOT_NAMES = new Set(['나', '본인', '클로드', '팀', '외부', '함께 사는 사람', '미정', '없음']);
