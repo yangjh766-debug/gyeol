@@ -26,7 +26,7 @@ const PATHS: Record<string, string> = {
   run: '<circle cx="14.5" cy="5" r="1.8"/><path d="M6 20l3.5-4.5 1-4 3.5 2.5V19M10.5 11.5 9 8.5l4-1.5 2.5 3 3 1M5 13l2.5-1"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
   menu: '<path d="M5 7h14M5 12h14M5 17h14"/>',
-  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', next: '<path d="M5 12h14M13 6l6 6-6 6"/>', prev: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', full: '<path d="M5 9.5V5h4.5M19 9.5V5h-4.5M5 14.5V19h4.5M19 14.5V19h-4.5"/>', small: '<path d="M9.5 5v4.5H5M14.5 5v4.5H19M9.5 19v-4.5H5M14.5 19v-4.5H19"/>', next: '<path d="M5 12h14M13 6l6 6-6 6"/>', prev: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', photo: '<rect x="4" y="6" width="16" height="13" rx="2.5"/><circle cx="12" cy="12.5" r="3"/><path d="M9 6l1.2-2h3.6L15 6"/>',
   down: '<path d="m6.5 9.5 5.5 5.5 5.5-5.5"/>', right: '<path d="m9.5 6.5 5.5 5.5-5.5 5.5"/>', left: '<path d="m14.5 6.5-5.5 5.5 5.5 5.5"/>',
   cal: '<rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',

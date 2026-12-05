@@ -1,4 +1,5 @@
 // 기록 하나를 여는 창. 속성과 본문을 고치고, 사진을 붙이고, 연결과 옵시디언 형태를 본다.
+import { recall, remember } from './device';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fmt, isDone, josa, Kind, linkTitles, Prop, Rec, relIds, today, toMarkdown, wday } from './model';
 import { suggest } from './auto';
@@ -150,7 +151,10 @@ export function Sheet() {
     const all = allRecs(), titles = linkTitles(rec.body);
     return { out: titles.map(t => all.find(r => r.title === t && r.id !== rec.id)).filter(Boolean) as Rec[] };
   }, [rec?.id, rec?.body, rec?.title, ui.open]);
+  // 전체 화면(2026-12-05, 사용자 요청: 글을 쓸 때 넓게): 종류마다 기기에 기억한다(메모는 넓게, 할 일은 창으로 같은 식). 넓은 화면에서만 쓴다
+  const [fullMap, setFullMap] = useState<Record<string, boolean>>(() => recall<Record<string, boolean>>('sheet-full', {}));
   if (!rec || rec.deleted) return null;
+  const full = !!fullMap[rec.kind], setFull = (on: boolean) => { const m = { ...fullMap, [rec.kind]: on }; remember('sheet-full', m); setFullMap(m); };
   const kind = S.kinds.get(rec.kind), cover = kind && (kind.cover === 'poster' || kind.cover === 'square'), close = () => { flush(); setUI({ open: null }, true); };
   const flush = () => { clearTimeout(timer.current); const t = bodyRef.current; if (t && t.value !== rec.body) patchRec(rec.id, { body: t.value, props: saveProps(rec, t.value) }); };
   const onBody = () => { clearTimeout(timer.current); timer.current = setTimeout(flush, 500); };
@@ -172,8 +176,8 @@ export function Sheet() {
     showToast(`${from}에서 ${josa(k.name, '으로')} 옮겼습니다${m.lost.length ? `. 옮기지 못한 속성: ${m.lost.join(', ')}` : ''}`, true); };
   return <>
     <div className="scrim" onClick={close} />
-    <div className="sheet" role="dialog" aria-modal="true" aria-label="기록" key={rec.id} data-k={rec.kind} style={{ '--h': tintHue(String(rec.props.date || rec.title || rec.id)) } as any}>
-      <i className="grab" aria-hidden="true" {...drag} /><button className="x" onClick={close} aria-label="닫기"><Ico k="x" /></button><FavStar fav={{ t: 'rec', id: rec.id }} name={rec.title || '제목 없음'} cls="x shfav" />
+    <div className="sheet" role="dialog" aria-modal="true" aria-label="기록" key={rec.id} data-k={rec.kind} {...(full ? { 'data-full': '' } : {})} style={{ '--h': tintHue(String(rec.props.date || rec.title || rec.id)) } as any}>
+      <i className="grab" aria-hidden="true" {...drag} /><button className="x" onClick={close} aria-label="닫기"><Ico k="x" /></button><FavStar fav={{ t: 'rec', id: rec.id }} name={rec.title || '제목 없음'} cls="x shfav" /><button className="x shfull" onClick={() => setFull(!full)} aria-pressed={full} aria-label={full ? '창 크기로 보기' : '전체 화면으로 보기'} title={full ? '창 크기로 보기' : '전체 화면으로 보기'}><Ico k={full ? 'small' : 'full'} /></button>
       <div className={'sh-top ' + (cover ? '' : 'np')}>{cover ? <SheetCover rec={rec} kind={kind} /> : null}<div>
         <RowTrail rec={rec} before={flush} />
         {rec.kind === 'diary' && rec.props.date ? <DateMast d={rec.props.date} /> : null}

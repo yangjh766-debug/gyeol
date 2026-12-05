@@ -1755,6 +1755,13 @@ p.pim-msg{display:block}
 .favb:active{transform:scale(.92)}
 .favb.btn[aria-pressed="true"]{color:var(--star)} .favb.btn svg{width:17px;height:17px}
 .sheet .x.shfav{right:58px}
+/* 기록 창을 화면 가득(2026-12-05, 사용자 요청: 글을 쓸 때 넓게). 머리의 버튼으로 켜고 끄며 종류마다 기기에 기억한다. 좁은 화면에서는 창이 이미 아래에서 올라와 화면을 채우므로 버튼을 내지 않는다 */
+.sheet .x.shfull{right:100px}
+@media (min-width:821px){
+  .sheet[data-full]{left:0;top:0;transform:none;width:100%;height:100%;max-height:none;border-radius:0;box-shadow:none;padding:64px max(40px,calc((100% - 860px)/2)) 96px}
+  .sheet[data-full] .sbody{max-width:none;min-height:44vh}
+}
+@media (max-width:820px){ .sheet .x.shfull{display:none} }
 .sheet .sh-top.np .stitle{padding-right:84px}
 /* 옆 막대의 즐겨찾기 묶음: 이름과 작은 설명 두 줄 */
 .nav .fvg{margin-bottom:4px}
