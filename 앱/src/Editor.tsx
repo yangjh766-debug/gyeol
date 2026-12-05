@@ -71,7 +71,8 @@ export function Editor({ rec, taRef, placeholder, linked, onInput, onLeave, onLi
 
   // 본문 높이를 글에 맞춘다. 높이를 다시 재는 동안 창의 스크롤이 튀지 않게 제자리로 돌려놓는다
   const grow = () => { const t = taRef.current; if (!t || t.hidden) return; const sc = t.closest('.sheet'), top = sc?.scrollTop; t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; if (sc && top != null) sc.scrollTop = top; };
-  const track = () => { const t = taRef.current; if (!t) return; const f = { ...formatAt(t.value, t.selectionStart), sel: t.selectionEnd > t.selectionStart }; setAt(a => a.t === f.t && a.bold === f.bold && a.sel === f.sel ? a : f); refreshAc(); };
+  // 한글을 조합하는 동안에는 조합 중인 글자가 선택 범위로 잡히는 브라우저가 있다(맥 앱의 웹킷). 그것을 선택으로 보면 글자를 칠 때마다 나누기 버튼이 켜졌다 꺼졌다 한다(2026-12-05, 사용자 지적)
+  const track = () => { const t = taRef.current; if (!t) return; const f = { ...formatAt(t.value, t.selectionStart), sel: !composing.current && t.selectionEnd > t.selectionStart }; setAt(a => a.t === f.t && a.bold === f.bold && a.sel === f.sel ? a : f); refreshAc(); };
   // 커서 앞에 닫지 않은 [[가 있으면 목록을 띄운다. 글을 고른 동안과 칸에 초점이 없을 때는 닫는다
   const refreshAc = () => {
     const t = taRef.current, cur = acRef.current;
