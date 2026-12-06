@@ -838,7 +838,7 @@ const page = () => `<!doctype html><html><head><meta charset="utf-8"><meta name=
         const fs0 = await p.evaluate(() => document.querySelector('.fix-sum')?.textContent || ''), left0 = Number((fs0.match(/4건 중 (\d)건 남음/) || [])[1]); if (!(left0 === 2 || left0 === 3)) bad('고정 지출 요약이 다릅니다 ' + fs0);
         await p.evaluate(() => document.querySelector('.fixb')?.scrollIntoView({ block: 'center' })); await shot('실행_고정지출');
         const m0 = await count();
-        await p.evaluate(() => { const r = [...document.querySelectorAll('.fixr')].find(e => e.textContent.includes('관리비')); [...(r?.querySelectorAll('.btn') || [])].find(e => e.textContent.includes('지출로 기록'))?.click(); }); await W(400);
+        await p.evaluate(() => { [...document.querySelectorAll('.fixr .btn')].find(e => e.textContent.includes('지출로 기록'))?.click(); }); await W(400); // 아직 나가지 않은 첫 줄(어느 줄이 남는지는 날짜에 따라 다르다)
         if (!new RegExp(`4건 중 ${left0 - 1}건 남음`).test(await p.evaluate(() => document.querySelector('.fix-sum')?.textContent || '')) || (await count()) !== m0 + 1) bad('지출로 기록해도 고정 지출이 나간 것으로 바뀌지 않습니다');
         await undoT(); if ((await count()) !== m0) bad('지출로 기록을 실행 취소해도 지출이 남아 있습니다');
         const csv = require('child_process').execFileSync('iconv', ['-f', 'UTF-8', '-t', 'EUC-KR'], { input: '가나카드 이용내역\n이용일자,가맹점명,이용금액,취소여부\n2026.11.20,빵집 오월,"8,400",\n2026.11.21,온라인 서점,"21,000",\n2026.11.22,온라인 서점,"-21,000",취소\n2026.11.23,적립 포인트,0,\n' });
