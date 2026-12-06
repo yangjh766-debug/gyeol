@@ -29,6 +29,8 @@ if (ok) {
   console.log('\n=== 주기정리.mjs ==='); if (!run('node', [join(here, '주기정리.mjs')])) ok = false;
   // 입력 다듬기: 다리 자리의 중계가 클로드의 답을 흉내 낸다(구독 사용량을 쓰지 않는다)
   console.log('\n=== 입력다듬기.mjs ==='); if (!run('node', [join(here, '입력다듬기.mjs')])) ok = false;
+  // 작업 기록 창구를 Claude Code에 등록하는 버튼: 흉내 낸 claude 명령으로 돌린다(진짜 Claude Code의 설정을 건드리지 않는다)
+  console.log('\n=== 작업연결.mjs ==='); if (!run('node', [join(here, '작업연결.mjs')])) ok = false;
 }
 spawnSync('node', [join(app, '도구', '문구검토.mjs')], { stdio: 'inherit' }); // 코덱스가 검토하지 않은 화면 문구가 있으면 알려 준다
 console.log(ok ? '\n전체 시험 통과' : '\n실패한 시험이 있습니다');

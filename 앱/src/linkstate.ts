@@ -29,3 +29,28 @@ export function linkView(s: LinkStatus | null, t: LinkTest | null, serverOn: boo
   if (t.login) return { tone: 'bad', text: '설치는 되어 있지만 로그인되어 있지 않습니다. 터미널에서 claude를 실행해 로그인해 주세요.', step: 'login' };
   return { tone: 'bad', text: `Claude Code가 답하지 못했습니다.${t.detail ? ` 받은 내용: ${t.detail}` : ''}`, step: 'test' };
 }
+
+/* 작업 기록 창구를 Claude Code에 등록하기(2026-12-06, 사용자가 깃허브로 나누기 전에 물음: 남들도 쉽게 연결할 수 있나).
+   그전에는 설정 화면이 명령을 보여 주고 사용자가 터미널에서 실행했다. 이제 화면의 버튼을 누르면 다리가 `claude mcp add`를 대신 실행한다(사용자가 누를 때만. 자동화와 규칙은 부르지 못한다).
+   등록 이름은 worklog.ts의 WORK_SERVER와 같아야 한다(시험이 견준다). 이 파일은 다리(node)가 바로 불러 쓰므로 다른 파일을 불러오지 않는다 */
+export const WORK_NAME = 'gyeol';
+export const workUrl = (server: string): string => server.replace(/\/+$/, '') + '/mcp/work';
+export const workAddArgs = (server: string, token: string): string[] => ['mcp', 'add', '--scope', 'user', '--transport', 'http', WORK_NAME, workUrl(server), '--header', `Authorization: Bearer ${token || 'dev'}`];
+export const WORK_GET_ARGS = ['mcp', 'get', WORK_NAME], WORK_REMOVE_ARGS = ['mcp', 'remove', '--scope', 'user', WORK_NAME];
+export interface WorkReg { bridge: boolean; found?: boolean; on?: boolean; url?: string; same?: boolean; error?: string }
+// `claude mcp get`의 답 읽기: 등록되어 있는지, 등록된 주소가 이 서버의 것인지. 머리말의 비밀번호는 읽지 않는다
+export function workRegOf(code: number | null, out: string, want: string): WorkReg {
+  if (code === -1) return { bridge: true, found: false };
+  const m = code === 0 ? /^\s*URL:\s*(\S+)/m.exec(String(out || '')) : null;
+  return m ? { bridge: true, found: true, on: true, url: m[1], same: m[1].replace(/\/+$/, '') === want.replace(/\/+$/, '') } : { bridge: true, found: true, on: false };
+}
+export function workRegText(r: WorkReg | null, serverOn: boolean): { tone: 'ok' | 'bad' | 'idle'; text: string } {
+  if (!serverOn) return { tone: 'idle', text: '이 맥의 결 서버에 연결되어 있을 때 확인할 수 있습니다.' };
+  if (!r) return { tone: 'idle', text: '확인하는 중입니다.' };
+  if (!r.bridge) return { tone: 'bad', text: '클로드 연결 프로그램(클로드 다리)이 꺼져 있어 확인할 수 없습니다. 결 앱을 다시 실행해 주세요.' };
+  if (r.found === false) return { tone: 'bad', text: '이 맥에 Claude Code가 설치되어 있지 않습니다. 먼저 위의 클로드 연결에서 설치해 주세요.' };
+  if (r.error) return { tone: 'bad', text: r.error };
+  if (!r.on) return { tone: 'idle', text: '아직 Claude Code에 등록되어 있지 않습니다. 등록 버튼을 눌러 주세요.' };
+  if (!r.same) return { tone: 'bad', text: `다른 주소(${r.url})로 등록되어 있습니다. 다시 등록을 누르면 이 맥의 결 주소로 바뀝니다.` };
+  return { tone: 'ok', text: 'Claude Code에 등록되어 있습니다. 새로 여는 Claude Code부터 연결됩니다.' };
+}

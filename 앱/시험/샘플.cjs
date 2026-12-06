@@ -834,11 +834,12 @@ const page = () => `<!doctype html><html><head><meta charset="utf-8"><meta name=
           await undoT(); if ((await texts(`${fc} .tt-b.rtg b`)).includes('저녁 정리')) bad('루틴 놓기를 실행 취소해도 남아 있습니다'); }
         // 가계부: 고정 지출과 카드 내역 가져오기
         await nav('k/money'); await view('달마다'); await W(400);
-        const fs0 = await p.evaluate(() => document.querySelector('.fix-sum')?.textContent || ''); if (!/4건 중 3건 남음/.test(fs0)) bad('고정 지출 요약이 다릅니다 ' + fs0);
+        // 남은 건수는 날짜에 따라 다르다: 샘플 지출의 날짜가 오늘 기준이라 달이 바뀐 지 며칠 지나면 구독료 같은 지출이 이번 달에 들어와 짝이 하나 더 맞는다(2026-12-06에 3건이 아닌 2건이었다)
+        const fs0 = await p.evaluate(() => document.querySelector('.fix-sum')?.textContent || ''), left0 = Number((fs0.match(/4건 중 (\d)건 남음/) || [])[1]); if (!(left0 === 2 || left0 === 3)) bad('고정 지출 요약이 다릅니다 ' + fs0);
         await p.evaluate(() => document.querySelector('.fixb')?.scrollIntoView({ block: 'center' })); await shot('실행_고정지출');
         const m0 = await count();
         await p.evaluate(() => { const r = [...document.querySelectorAll('.fixr')].find(e => e.textContent.includes('관리비')); [...(r?.querySelectorAll('.btn') || [])].find(e => e.textContent.includes('지출로 기록'))?.click(); }); await W(400);
-        if (!/4건 중 2건 남음/.test(await p.evaluate(() => document.querySelector('.fix-sum')?.textContent || '')) || (await count()) !== m0 + 1) bad('지출로 기록해도 고정 지출이 나간 것으로 바뀌지 않습니다');
+        if (!new RegExp(`4건 중 ${left0 - 1}건 남음`).test(await p.evaluate(() => document.querySelector('.fix-sum')?.textContent || '')) || (await count()) !== m0 + 1) bad('지출로 기록해도 고정 지출이 나간 것으로 바뀌지 않습니다');
         await undoT(); if ((await count()) !== m0) bad('지출로 기록을 실행 취소해도 지출이 남아 있습니다');
         const csv = require('child_process').execFileSync('iconv', ['-f', 'UTF-8', '-t', 'EUC-KR'], { input: '가나카드 이용내역\n이용일자,가맹점명,이용금액,취소여부\n2026.11.20,빵집 오월,"8,400",\n2026.11.21,온라인 서점,"21,000",\n2026.11.22,온라인 서점,"-21,000",취소\n2026.11.23,적립 포인트,0,\n' });
         await click('.lmore .btn', '카드 내역 가져오기'); await p.setInputFiles('.cimp input[type=file]', { name: '카드.csv', mimeType: 'text/csv', buffer: csv }); await W(600);

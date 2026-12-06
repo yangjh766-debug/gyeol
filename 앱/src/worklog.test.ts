@@ -177,3 +177,25 @@ describe('작업 기록: 속성', () => {
     expect(workProject(undefined, [t2.id, p2.id], all)).toBe('실사 대응'); expect(workProject(undefined, [t2.id], all)).toBe(''); expect(workProject('지운 프로젝트', [], all)).toBe('');
   });
 });
+
+import { WORK_GET_ARGS, WORK_NAME, WORK_REMOVE_ARGS, workAddArgs, workRegOf, workRegText, workUrl } from './linkstate';
+import { WORK_SERVER, WORK_OFF_CMD } from './worklog';
+describe('작업 기록 창구를 Claude Code에 등록하기', () => {
+  it('등록 이름과 명령은 화면이 보이는 명령과 같다', () => {
+    expect(WORK_NAME).toBe(WORK_SERVER); expect(workUrl('http://127.0.0.1:8787/')).toBe('http://127.0.0.1:8787/mcp/work');
+    expect('claude ' + workAddArgs('http://127.0.0.1:8787', '').map(x => x.includes(' ') ? `"${x}"` : x).join(' ')).toBe(workCmd('http://127.0.0.1:8787', ''));
+    expect('claude ' + WORK_REMOVE_ARGS.join(' ')).toBe(WORK_OFF_CMD); expect(WORK_GET_ARGS).toEqual(['mcp', 'get', 'gyeol']); expect(workAddArgs('http://x', '비밀')[9]).toBe('Authorization: Bearer 비밀');
+  });
+  it('등록 상태 읽기: 없는 Claude Code, 등록 안 됨, 같은 주소, 다른 주소. 비밀번호는 읽지 않는다', () => {
+    const out = 'gyeol:\n  Scope: User config\n  Status: ✔ Connected\n  Type: http\n  URL: http://127.0.0.1:8787/mcp/work\n  Headers:\n    Authorization: Bearer 비밀\n';
+    expect(workRegOf(-1, '', 'http://127.0.0.1:8787/mcp/work')).toEqual({ bridge: true, found: false });
+    expect(workRegOf(1, 'No MCP server named "gyeol".', 'http://127.0.0.1:8787/mcp/work')).toEqual({ bridge: true, found: true, on: false });
+    expect(workRegOf(0, out, 'http://127.0.0.1:8787/mcp/work/')).toEqual({ bridge: true, found: true, on: true, url: 'http://127.0.0.1:8787/mcp/work', same: true });
+    expect(workRegOf(0, out, 'http://127.0.0.1:9000/mcp/work')).toMatchObject({ on: true, same: false }); expect(JSON.stringify(workRegOf(0, out, 'x'))).not.toContain('비밀');
+  });
+  it('화면에 보일 글', () => {
+    expect(workRegText(null, false).tone).toBe('idle'); expect(workRegText({ bridge: false }, true).tone).toBe('bad'); expect(workRegText({ bridge: true, found: false }, true).text).toContain('설치');
+    expect(workRegText({ bridge: true, found: true, on: false }, true).tone).toBe('idle'); expect(workRegText({ bridge: true, found: true, on: true, same: true }, true).tone).toBe('ok');
+    expect(workRegText({ bridge: true, found: true, on: true, same: false, url: 'http://다른주소' }, true).text).toContain('http://다른주소'); expect(workRegText({ bridge: true, error: '등록하지 못했습니다' }, true).text).toBe('등록하지 못했습니다');
+  });
+});

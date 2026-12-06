@@ -1,6 +1,6 @@
 // 설정의 「클로드 연결」 칸. 계산은 linkstate.ts에 있다. 처음 받은 사람이 설치, 로그인, 다시 켜기, 시험의 순서를 화면에서 따라 하게 한다
 import { ReactNode, useEffect, useState } from 'react';
-import { BREW_CMD, INSTALL_CMD, linkView, LinkStatus, LinkTest } from './linkstate';
+import { BREW_CMD, INSTALL_CMD, linkView, LinkStatus, LinkTest, WorkReg, workRegText } from './linkstate';
 import { WORK_KIND, WORK_OFF_CMD, workCmd } from './worklog';
 import { recsOf, useV, workLinkAt } from './store';
 import { getToken } from './sync';
@@ -40,15 +40,21 @@ export function ClaudeLink({ copy }: { copy: (text: string, what: string) => voi
 export function WorkLink({ copy }: { copy: (text: string, what: string) => void }) {
   useV(); const on = useSync() !== 'off', tok = getToken(), origin = `http://127.0.0.1:${location.port || '8787'}`, full = workCmd(origin, tok), shown = tok === 'dev' ? full : workCmd(origin, '(서버 비밀번호)');
   const at = workLinkAt(), n = recsOf(WORK_KIND).filter(r => !r.sample).length, when = at ? new Date(at).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  // 등록 상태: 다리가 Claude Code에 물어본다. 버튼을 누르면 다리가 등록하거나 해제한다(linkstate.ts)
+  const [reg, setReg] = useState<WorkReg | null>(null), [busy, run] = useBusy('claude-work');
+  const ask = async (what: 'status' | 'add' | 'remove') => { try { setReg(await post('/api/claude/work', { do: what })); } catch { setReg({ bridge: false }); } };
+  useEffect(() => { if (on) ask('status'); }, [on]);
+  const v = workRegText(reg, on), ok = !!reg?.on && !!reg.same, can = on && !!reg && reg.bridge && reg.found !== false;
   const cmd = (text: string, real: string, what: string) => <span className="cl-cmd"><code>{text}</code><button type="button" className="btn sm" aria-label={`${what} 복사`} onClick={() => copy(real, what)}><Ico k="clip" />복사</button></span>;
   return <section className="cl"><h2>Claude Code 작업 기록</h2>
     <p>다른 폴더에서 Claude Code로 한 일을 결에 작업 기록으로 저장합니다. 등록해 두면 클로드가 일을 마칠 때 한 일, 방법, 다룬 파일, 결정한 내용, 남은 일을 기록하고 관련 할 일이나 업무에 연결합니다. 다음에 같은 폴더에서 작업하거나 같은 일을 이어서 할 때 클로드가 지난 작업 기록을 읽을 수 있습니다. Claude Code는 이 연결을 통해 작업 기록과 할 일, 업무, 프로젝트의 제목만 볼 수 있고 일기나 가계부 같은 다른 기록은 볼 수 없습니다.</p>
-    <div className="trow"><div className="o"><b>연결 상태</b><small role="status" data-tone={at ? 'ok' : 'idle'}>{!on ? '이 맥의 결 서버에 연결되어 있을 때 확인할 수 있습니다.' : at ? `Claude Code가 마지막으로 연결한 시간은 ${when}입니다. 작업 기록 ${n.toLocaleString('ko-KR')}건.` : '아직 Claude Code를 연결한 적이 없습니다. 아래 순서대로 등록해 주세요.'}</small></div>
-      {n ? <div className="ctl"><button className="btn sm" onClick={() => go('k/' + WORK_KIND)}>작업 기록 보기</button></div> : null}</div>
+    <div className="trow"><div className="o"><b>등록 상태</b><small role="status" data-tone={v.tone}>{busy ? '처리 중입니다. 몇 초 정도 걸립니다.' : v.text}</small>{at ? <small>Claude Code가 마지막으로 연결한 시간은 {when}입니다. 작업 기록 {n.toLocaleString('ko-KR')}건.</small> : null}</div>
+      <div className="ctl">{ok ? <button className="btn sm" disabled={busy} onClick={() => run(() => ask('remove'))}>등록 해제</button> : <button className="btn sm p" disabled={!can || busy} onClick={() => run(() => ask('add'))}>{reg?.on ? '다시 등록' : 'Claude Code에 등록'}</button>}
+        {n ? <button className="btn sm" onClick={() => go('k/' + WORK_KIND)}>작업 기록 보기</button> : null}</div></div>
     <ol className="shc-steps cl-steps">
-      <li><span className="shc-n">1</span><div><b>Claude Code에 등록</b><span>맥에서 터미널 앱을 열고 아래 명령을 한 번 실행합니다. 이 맥의 모든 폴더에서 연결됩니다.</span>{cmd(shown, full, '등록 명령')}</div></li>
+      <li {...(ok ? { 'data-done': '' } : { 'data-now': '' })}><span className="shc-n">{ok ? <Ico k="check" /> : 1}</span><div><b>Claude Code에 등록{ok ? null : <i>지금 할 일</i>}</b><span>위의 등록 버튼을 누르면 이 맥의 모든 폴더에서 연결할 수 있습니다. 버튼이 작동하지 않으면 터미널 앱에서 아래 명령을 한 번 실행해 주세요.</span>{cmd(shown, full, '등록 명령')}</div></li>
       <li><span className="shc-n">2</span><div><b>Claude Code 다시 시작</b><span>열려 있는 Claude Code 세션은 닫고 다시 엽니다. 새로 연 세션부터 연결됩니다.</span></div></li>
-      <li><span className="shc-n">3</span><div><b>작업 및 기록</b><span>작업이 끝나면 클로드가 작업 기록을 저장하고 한 줄로 알립니다. 「결에 작업 기록 남겨 줘」라고 직접 말해도 됩니다. 기록하지 말라고 하면 그 세션에서는 기록하지 않습니다. 결 앱이 꺼져 있으면 기록할 수 없습니다.</span><small>등록을 해제하려면 터미널에서 {WORK_OFF_CMD} 를 실행합니다.</small></div></li>
+      <li><span className="shc-n">3</span><div><b>작업 및 기록</b><span>작업이 끝나면 클로드가 작업 기록을 저장하고 한 줄로 알립니다. 「결에 작업 기록 남겨 줘」라고 직접 말해도 됩니다. 기록하지 말라고 하면 그 세션에서는 기록하지 않습니다. 결 앱이 꺼져 있으면 기록할 수 없습니다.</span><small>직접 해제하려면 터미널에서 {WORK_OFF_CMD} 를 실행합니다.</small></div></li>
     </ol>
   </section>;
 }

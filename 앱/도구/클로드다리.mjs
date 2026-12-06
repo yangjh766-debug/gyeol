@@ -27,11 +27,14 @@ import { cleanNum, rowsToSenders, rowsToSms, SENDER_MAX, senderQuery, SMS_MAX, s
 import { cleanFolder, COLS_QUERY, folderPks, FOLDERS_QUERY, noteCols, notesQuery, rowsToFolders, rowsToNotes } from '../src/notesdb.ts';
 import { BATCH_CHARS, BATCH_MAX, cleanRootText, DEPTH_MAX, docText, NAME_ONLY, expandHome, EXPORT_FILES, EXPORT_MAX, extOf, FILES_MAX, isDocName, relOk, ROOT_MAX, rootProblem, segOk, sizeOk, TEXT_CAP, under, ZIP_PART_MAX } from '../src/docfiles.ts';
 import { readerOf, zipData, zipIndex } from '../src/zip.ts';
-import { testResult } from '../src/linkstate.ts';
+import { testResult, WORK_GET_ARGS, WORK_REMOVE_ARGS, workAddArgs, workRegOf, workUrl } from '../src/linkstate.ts';
+import { userInfo } from 'node:os';
 
 // Claude Code를 찾는 자리: 켜 준 쪽의 PATH에 없어도 흔히 설치되는 자리를 뒤에 더한다(공식 설치 명령은 ~/.local/bin, Homebrew는 /opt/homebrew/bin이나 /usr/local/bin).
 // 반드시 뒤에 붙인다: 시험은 PATH 앞에 흉내 낸 claude를 두는데, 앞에 붙이면 진짜 claude가 먼저 잡혀 실제 구독과 실제 달력을 쓰게 된다
 process.env.PATH = [process.env.PATH || '', join(homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'].filter(Boolean).join(':');
+// 계정 이름이 환경에 없으면 Claude Code가 키체인의 로그인 정보를 찾지 못해 로그인되지 않았다고 답한다(2026-12-06, 계정 이름을 지운 환경에서 확인). 켜 준 쪽이 주지 않았으면 채운다
+try { const u = userInfo().username; if (u) { process.env.USER ||= u; process.env.LOGNAME ||= u; } } catch { /* 알 수 없으면 그대로 둔다 */ }
 const PORT = Number(process.env.JACHWI_BRIDGE_PORT) || 8790, SERVER = (process.env.JACHWI_URL || 'http://127.0.0.1:8787').replace(/\/$/, ''), TOKEN = process.env.JACHWI_TOKEN || 'dev';
 const MODEL = process.env.JACHWI_MODEL || 'sonnet', CHECK_MODEL = process.env.JACHWI_CHECK_MODEL || 'opus', LIMIT = 240000;
 const work = join(dirname(fileURLToPath(import.meta.url)), '..', '.bridge'); mkdirSync(work, { recursive: true });
@@ -478,6 +481,14 @@ async function claudeTest() {
   const c = await run('claude', ['-p', '"확인"이라고만 답한다.', '--output-format', 'json', '--model', 'haiku', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands'], 90000);
   return testResult(c.code, c.out, c.err);
 }
+// 작업 기록 창구를 Claude Code의 사용자 설정에 등록하기(화면의 버튼을 누를 때만. 서버가 자동화와 규칙의 표시가 붙은 요청을 거절한다). 등록 주소는 이 다리가 아는 결 서버의 주소다
+async function claudeWork(what) {
+  const want = workUrl(SERVER), get = async () => { const c = await run('claude', WORK_GET_ARGS, 30000); return workRegOf(c.code, c.out, want); };
+  if (what === 'add') { const cur = await get(); if (cur.found === false) return cur; if (cur.on) await run('claude', WORK_REMOVE_ARGS, 30000);
+    const c = await run('claude', workAddArgs(SERVER, TOKEN), 30000); if (c.code !== 0) return { bridge: true, found: true, on: false, error: `등록하지 못했습니다: ${String(c.err || c.out).replace(/Bearer\s+\S+/g, 'Bearer (가림)').replace(/\s+/g, ' ').trim().slice(0, 160)}` }; return get(); }
+  if (what === 'remove') { const cur = await get(); if (cur.on) { const c = await run('claude', WORK_REMOVE_ARGS, 30000); if (c.code !== 0) return { ...cur, error: '등록을 해제하지 못했습니다.' }; } return get(); }
+  return get();
+}
 let chain = Promise.resolve();
 const queue = f => { const p = chain.then(f); chain = p.catch(() => {}); return p; };
 const enqueue = job => queue(() => runClaude(job));
@@ -489,7 +500,7 @@ http.createServer((req, res) => {
   // 다리를 부르는 것은 결 서버뿐이다. 브라우저의 화면이 보낸 요청(출처가 붙는다)과 다른 이름의 주소로 온 요청은 비밀번호를 보기 전에 거른다
   if (req.headers.origin || req.headers['sec-fetch-site'] || !['127.0.0.1', 'localhost', '[::1]'].includes(String(req.headers.host || '').toLowerCase().replace(/:\d+$/, ''))) return send(403, { error: '결 서버가 보낸 요청만 받습니다' });
   if ((req.headers.authorization || '') !== 'Bearer ' + TOKEN) return send(401, { error: '비밀번호가 맞지 않습니다' });
-  if (req.method !== 'POST' || !['/run', '/quiz', '/dinner', '/json', '/agenda', '/calendar/create', '/photos/day', '/photos/file', '/sms/list', '/sms/senders', '/notes/folders', '/notes/list', '/remind/put', '/remind/del', '/files/list', '/files/text', '/files/reveal', '/files/export', '/claude/status', '/claude/test'].includes(req.url)) return send(404, { error: '없는 주소입니다' });
+  if (req.method !== 'POST' || !['/run', '/quiz', '/dinner', '/json', '/agenda', '/calendar/create', '/photos/day', '/photos/file', '/sms/list', '/sms/senders', '/notes/folders', '/notes/list', '/remind/put', '/remind/del', '/files/list', '/files/text', '/files/reveal', '/files/export', '/claude/status', '/claude/test', '/claude/work'].includes(req.url)) return send(404, { error: '없는 주소입니다' });
   let body = '';
   const bodyMax = req.url === '/files/export' ? EXPORT_MAX * 2 + 100000 : 300000; // 온톨로지 파일은 크다
   req.on('data', d => { body += d; if (body.length > bodyMax) req.destroy(); });
@@ -497,6 +508,7 @@ http.createServer((req, res) => {
     let job; try { job = JSON.parse(body); } catch { return send(400, { error: '요청을 읽지 못했습니다' }); }
     // 사진 앱: 클로드를 부르지 않으므로 줄을 세우지 않는다. 사진의 내용은 기록에 남기지 않고 장수만 적는다
     if (req.url === '/claude/status') { const out = await claudeStatus(); console.log(`${stamp()} 클로드 연결 확인: ${out.found ? '설치됨' : '찾지 못함'}`); return send(200, out); }
+    if (req.url === '/claude/work') { const what = ['add', 'remove'].includes(job?.do) ? job.do : 'status', out = await claudeWork(what); console.log(`${stamp()} 작업 기록 창구 ${what === 'add' ? '등록' : what === 'remove' ? '등록 해제' : '등록 확인'}: ${out.error ? '실패' : out.on ? '등록됨' : '등록 안 됨'}`); return send(200, out); }
     if (req.url === '/claude/test') { const out = await claudeTest(); console.log(`${stamp()} 클로드 연결 시험: ${out.ok ? '답함' : out.text}`); return send(200, out); }
     if (req.url === '/photos/day') { const out = await photoDay(job); console.log(`${stamp()} 사진 목록: ${out.ok ? out.list.length + '장' : out.text.slice(0, 40)}`); return send(200, out); }
     if (req.url === '/photos/file') { const out = await photoFile(job); if (out.code !== 200) return send(out.code, { error: out.text, ...(out.denied ? { denied: true } : {}) }); res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': out.buf.length, 'Cache-Control': 'no-store' }); return res.end(out.buf); }

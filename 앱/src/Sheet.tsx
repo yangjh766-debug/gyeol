@@ -177,7 +177,7 @@ export function Sheet() {
   return <>
     <div className="scrim" onClick={close} />
     <div className="sheet" role="dialog" aria-modal="true" aria-label="기록" key={rec.id} data-k={rec.kind} {...(full ? { 'data-full': '' } : {})} style={{ '--h': tintHue(String(rec.props.date || rec.title || rec.id)) } as any}>
-      <i className="grab" aria-hidden="true" {...drag} /><button className="x" onClick={close} aria-label="닫기"><Ico k="x" /></button><FavStar fav={{ t: 'rec', id: rec.id }} name={rec.title || '제목 없음'} cls="x shfav" /><button className="x shfull" onClick={() => setFull(!full)} aria-pressed={full} aria-label={full ? '창 크기로 보기' : '전체 화면으로 보기'} title={full ? '창 크기로 보기' : '전체 화면으로 보기'}><Ico k={full ? 'small' : 'full'} /></button>
+      <i className="grab" aria-hidden="true" {...drag} /><button className="x" onClick={close} aria-label="닫기"><Ico k="x" /></button><FavStar fav={{ t: 'rec', id: rec.id }} name={rec.title || '제목 없음'} cls="x shfav" /><button className="x shfull" onClick={() => setFull(!full)} aria-pressed={full} aria-label={full ? '원래 크기로 보기' : '전체 화면으로 보기'} title={full ? '원래 크기로 보기' : '전체 화면으로 보기'}><Ico k={full ? 'small' : 'full'} /></button>
       <div className={'sh-top ' + (cover ? '' : 'np')}>{cover ? <SheetCover rec={rec} kind={kind} /> : null}<div>
         <RowTrail rec={rec} before={flush} />
         {rec.kind === 'diary' && rec.props.date ? <DateMast d={rec.props.date} /> : null}
