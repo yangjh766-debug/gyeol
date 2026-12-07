@@ -110,7 +110,7 @@ function Cal({ space }: { space: Space }) {
   // 다른 종류로 새 기록: 그 날짜를 날짜 속성에 넣어 만들고 기록 창을 연다
   const makeOther = (k: Kind, d: string) => { const dp = dateProp(k)!, r = addRec(k.id, withTemplate(k, { props: { ...newProps(k), [dp.key]: d } })); setNewEv(null); setDayPop(null); setUI({ open: r.id }, true); };
 
-  const item = (it: CalItem) => <button key={it.key} type="button" className="cv-i" style={{ '--th': hue.get(it.src) ?? 48 } as any} {...(it.src === 'gcal' ? { 'data-cal': '' } : {})} {...(it.done ? { 'data-done': '' } : {})}
+  const item = (it: CalItem) => <button key={it.key} type="button" className="cv-i" style={{ '--th': hue.get(it.src) ?? 48 } as any} {...(it.src === 'gcal' ? { 'data-cal': '' } : {})} {...(it.core ? { 'data-core': '' } : it.side ? { 'data-side': '' } : {})} {...(it.done ? { 'data-done': '' } : {})}
     draggable={canDrag(it)} onDragStart={e => dragStart(e, it)} onDragEnd={() => { drag.current = null; setOver(null); }}
     aria-label={`${it.src === 'gcal' ? '구글 캘린더 일정' : srcs.find(s => s.id === it.src)?.name || ''}: ${it.title}${it.time ? `, ${slotText(it.time[0], it.time[1])}` : it.allDay ? ', 종일' : ''}${it.tag ? `, ${it.tag}` : ''}${it.done ? ', 완료' : ''}`}
     onClick={e => { e.stopPropagation(); openItem(it, e.currentTarget); }}><i className="cv-dot" />{it.time ? <time>{hm(it.time[0])}</time> : null}<span>{it.title}</span></button>;
@@ -213,7 +213,7 @@ function DayList({ day, items, hue, srcs, space, hol, onItem, onEvent, onOther }
     <div className="cv-lh"><b {...(day === T ? { 'data-today': '' } : {})}>{fmt(day)} {wday(day)}요일{day === T ? ', 오늘' : ''}</b><small>{hol ? `${hol}, ` : ''}{items.length}건</small></div>
     {items.length ? items.map(it => { const r = it.id ? S.recs.get(it.id) : undefined, name = it.src === 'gcal' ? '구글 캘린더' : srcs.find(s => s.id === it.src)?.name || '';
       const sub = [name, isEventSrc(it.src) ? '' : it.tag, it.time ? slotText(it.time[0], it.time[1]) : it.allDay ? '종일' : '', it.from !== it.to ? `${fmt(it.from)}부터 ${fmt(it.to)}까지` : '', it.src === 'event' && r?.props.place ? r.props.place : '', it.sub, it.done ? '완료' : ''].filter(Boolean).join(', ');
-      return <div key={it.key} className="cv-row" style={{ '--th': hue.get(it.src) ?? 48 } as any} {...(it.src === 'gcal' ? { 'data-cal': '' } : {})} {...(it.done ? { 'data-done': '' } : {})}>
+      return <div key={it.key} className="cv-row" style={{ '--th': hue.get(it.src) ?? 48 } as any} {...(it.src === 'gcal' ? { 'data-cal': '' } : {})} {...(it.core ? { 'data-core': '' } : it.side ? { 'data-side': '' } : {})} {...(it.done ? { 'data-done': '' } : {})}>
         <button type="button" className="o" onClick={e => onItem(it, e.currentTarget)}><i className="cv-dot" /><span><b>{it.title}</b><small>{sub}</small></span></button>
         {send && r && sendKind(r) ? <SendButton rec={r} day={it.from === it.to ? day : it.from} time={it.time || null} cls="btn sm q" icon /> : null}</div>; })
       : <p className="note-ex cv-none">표시할 기록이 없습니다.</p>}

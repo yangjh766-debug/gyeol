@@ -113,12 +113,12 @@ export function DayPlan({ items, events = [], hours, now = null, acts, onOpen }:
               onClick={() => { if (dragged.current) return; setPick(pick === b.id ? null : b.id); }}>
               <b>{b.title}</b><small>루틴, {slotText(b.from, b.to)}, {n}/{b.members.length}</small>
               {edit ? <i className="tt-grip" aria-hidden="true" onPointerDown={e => { e.stopPropagation(); begin(e, b.id, 'move', b); }} onClick={e => e.stopPropagation()}><Ico k="dots" /></i> : null}</div>; }
-          return <div key={b.id} className="tt-b" data-id={b.id} style={style} role="button" tabIndex={0} aria-haspopup={edit ? 'dialog' : undefined} aria-expanded={edit ? pick === b.id : undefined}
+          return <div key={b.id} className="tt-b" data-id={b.id} {...(r?.props.side === true ? { 'data-side': '' } : { 'data-core': '' })} style={style} role="button" tabIndex={0} aria-haspopup={edit ? 'dialog' : undefined} aria-expanded={edit ? pick === b.id : undefined}
             aria-label={`${b.title}, ${slotText(b.from, b.to)}${b.done ? ', 완료' : ''}${bad.has(b.id) ? ', 시간이 겹칩니다' : ''}${edit ? '. 위아래 화살표 키로 옮기고 Shift와 함께 누르면 길이를 바꿀 수 있습니다' : ''}`}
             {...(b.done ? { 'data-done': '' } : {})} {...(b.state === '미완료' ? { 'data-closed': '' } : {})} {...(run ? { 'data-run': '' } : {})} {...(cur ? { 'data-now': '' } : {})} {...(bad.has(b.id) ? { 'data-clash': '' } : {})} {...(drag?.id === b.id ? { 'data-drag': '' } : {})} {...(len <= 30 ? { 'data-short': '' } : {})}
             onPointerDown={e => { if (e.pointerType === 'mouse') begin(e, b.id, 'move', b); }} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onKeyDown={e => key(e, b)}
             onClick={() => { if (dragged.current || !r) return; if (edit) setPick(pick === b.id ? null : b.id); else onOpen?.(r); }}>
-            <b>{b.title}</b><small>{b.tag ? `${b.tag}, ` : ''}{slotText(b.from, b.to)}{cur ? ', 지금 할 일' : run ? ', 시간 측정 중' : b.done ? ', 완료' : ''}</small>
+            <b>{r?.props.side === true ? null : <Ico k="aim" />}{b.title}</b><small>{b.tag ? `${b.tag}, ` : r?.props.side === true ? '블록, ' : '핵심, '}{slotText(b.from, b.to)}{cur ? ', 지금 할 일' : run ? ', 시간 측정 중' : b.done ? ', 완료' : ''}</small>
             {edit ? <><i className="tt-grip" aria-hidden="true" onPointerDown={e => { e.stopPropagation(); begin(e, b.id, 'move', b); }} onClick={e => e.stopPropagation()}><Ico k="dots" /></i>
               <i className="tt-size" aria-hidden="true" onPointerDown={e => { e.stopPropagation(); begin(e, b.id, 'size', b); }} onClick={e => e.stopPropagation()} /></> : null}
           </div>; })}

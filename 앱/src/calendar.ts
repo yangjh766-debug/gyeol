@@ -15,6 +15,7 @@ export interface CalSrc { id: string; name: string; hue: number; def: boolean; k
 // 달력에 놓이는 것 하나. 기록이면 id가 있고, 달력 일정이면 ev(시간이 있는 일정)나 allDay(종일)가 있다
 export interface CalItem {
   key: string; src: string; id?: string; title: string;
+  core?: boolean; side?: boolean;  // 핵심 3가지인지, 일정표에만 놓은 블록인지(둘을 다르게 그린다. 2026-12-07, 사용자 요청)
   from: string; to: string;        // 날짜. 하루짜리는 같다
   time?: [number, number];         // 시간(분)
   tag?: string; done?: boolean; sub?: string;
@@ -88,7 +89,7 @@ export function itemsOf(r: Rec, k: Kind, space: Space): CalItem[] {
   if (space === 'home' && r.kind === 'diary') return one('diary', P.date);
   if (space === 'home' && r.kind === 'trip') return span('trip', 'date', 'end');
   if (space === 'home' && r.kind === 'money') return one('money', P.date, { sub: won(Number(P.amount) || 0), ...(P.flow === '수입' ? { tag: '수입' } : {}) });
-  if (r.kind === 'focus') { const s = parseSlot(String(P.slot || '')); return one('focus', P.date, { done: focusDone(r), tag: P.side === true ? blockTag(r) || '블록' : '핵심', ...(s ? { time: [s.from, s.to] } : {}) }); }
+  if (r.kind === 'focus') { const s = parseSlot(String(P.slot || '')); return one('focus', P.date, { done: focusDone(r), ...(P.side === true ? { side: true } : { core: true }), tag: P.side === true ? blockTag(r) || '블록' : '핵심', ...(s ? { time: [s.from, s.to] } : {}) }); }
   if (space === 'work' && r.kind === 'wtask') {
     const done = isDone(k, r);
     if (P.status === WAIT_STATUS) return [...one('wait', P.asked, { tag: '요청', dateKey: 'asked', done }), ...one('wait', P.date, { tag: '기한', done })];
