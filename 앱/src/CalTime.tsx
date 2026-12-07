@@ -3,7 +3,7 @@
 // 시간이 없는 것과 기간 막대는 위쪽 종일 줄에 둔다(많으면 「N건 더」로 접고 누르면 그날 목록). 보이는 범위는 7시부터 22시, 그 밖에 블록이 있으면 넓힌다(calendar.ts의 timeRange).
 // 빈 시간을 누르면 그 시각으로 한 시간짜리 새 일정 창이 열리고, 넓은 화면에서는 끌어서 길이를 정한다. 블록은 마우스로 끌어 다른 시간이나 요일로 옮기고 아래쪽 가장자리로 길이를 바꾼다(15분 단위).
 // 옮길 수 있는 것은 일정, 핵심과 블록, 시간이 있는 회의록이고(calendar.ts의 timeMovable, timePlan), 구글 캘린더 일정은 옮기지 않는다.
-import { isEventSrc } from './calendar';
+import { isEventSrc, whoText } from './calendar';
 import { useEffect, useRef, useState } from 'react';
 import { fmt, Kind, today, wday } from './model';
 import { CalItem, CalSrc, DAY_MARKS, isTimed, restBands, timeMovable, timeRange } from './calendar';
@@ -85,10 +85,10 @@ export function TimeGrid({ days, items, spans, hue, srcs, narrow, hol, pending, 
           {list.map(it => { const l = lane.get(it.key) || { col: 0, cols: 1 }, [f, t] = it.time!, len = t - f, mv = !narrow && timeMovable(it);
             return <div key={it.key} className="tq-b" role="button" tabIndex={0} style={{ top: top(f), height: `calc(${len / 60} * var(--hh) - 2px)`, left: `calc(100% * ${l.col / l.cols} + 2px)`, width: `calc(100% / ${l.cols} - 4px)`, '--th': hue.get(it.src) ?? 48 } as any}
               {...(it.src === 'gcal' ? { 'data-cal': '' } : {})} {...(it.core ? { 'data-core': '' } : it.side ? { 'data-side': '' } : {})} {...(it.done ? { 'data-done': '' } : {})} {...(len <= 30 ? { 'data-short': '' } : {})} {...(len < 20 ? { 'data-tiny': '', title: `${it.title}, ${slotText(f, t)}` } : {})} {...(drag?.key === it.key ? { 'data-drag': '' } : {})} {...(mv ? { 'data-mv': '' } : {})}
-              aria-label={`${name(it.src)}: ${it.title}, ${fmt(d)} ${slotText(f, t)}${it.done ? ', 완료' : ''}`}
+              aria-label={`${name(it.src)}: ${it.title}, ${fmt(d)} ${slotText(f, t)}${whoText(it) ? `, ${whoText(it)}` : ''}${it.done ? ', 완료' : ''}`}
               onPointerDown={e => { if (mv) begin(e, 'move', d, it); else e.stopPropagation(); }} onPointerMove={move} onPointerUp={end}
               onClick={e => { if (!dragged.current) onItem(it, e.currentTarget); }} onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && !isComposing(e)) { e.preventDefault(); onItem(it, e.currentTarget); } }}>
-              <b>{it.core ? <Ico k="aim" /> : null}{it.title}</b><small>{slotText(f, t)}{it.tag && !isEventSrc(it.src) ? `, ${it.tag}` : ''}</small>
+              <b>{it.core ? <Ico k="aim" /> : null}{it.title}</b><small>{slotText(f, t)}{it.tag && !isEventSrc(it.src) ? `, ${it.tag}` : ''}{len > 30 && whoText(it) ? `, ${whoText(it)}` : ''}</small>
               {mv ? <i className="tq-size" aria-hidden="true" onPointerDown={e => { e.stopPropagation(); begin(e, 'size', d, it); }} /> : null}</div>; })}
           {ghost ? <div className="tq-b tq-new" ref={el => { if (pending?.day === d && !newSpan) onPendingEl(el); }} style={{ top: top(ghost.from), height: `calc(${(ghost.to - ghost.from) / 60} * var(--hh) - 2px)` }} aria-hidden="true"><b>새 일정</b><small>{slotText(ghost.from, ghost.to)}</small></div> : null}
           {d === T && now >= range.from && now <= range.to ? <div className="tt-now" style={{ top: top(now) }} aria-label={`현재 시각 ${hm(now)}`}><span>{hm(now)}</span></div> : null}

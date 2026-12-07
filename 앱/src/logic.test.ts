@@ -3236,7 +3236,7 @@ describe('자료 넣기 2: 새 기록 안의 표, 엑셀 날짜, 칸 맞춤, 제
 });
 
 /* ---------- 캘린더 화면, 구글 캘린더 읽기와 보내기, 찾아보기 묶음(2026-12-01) ---------- */
-import { byDayMap, calIndex, calSources, cellFit, choreItems, dayItems, gcalItems, itemsOf, meetingTime, monthWeeks, movePlan, sendable, sendDraft, sendKind, srcOn, viewRange, weekBars } from './calendar';
+import { byDayMap, calIndex, calSources, cellFit, choreItems, dayItems, gcalItems, itemsOf, meetingTime, monthWeeks, movePlan, sendable, sendDraft, sendKind, srcOn, viewRange, weekBars, whoText } from './calendar';
 import { calLink, cleanSend, dayLink, gcalFromAnswer, gcalPrompt, quarterTimes, sendState, sentOf, whenKey } from './gcal';
 import { agendaTools, createTools, splitTools as pickTools, strays } from './bridgetools';
 import { agendaRangeFromAnswer, agendaRangePrompt, RANGE_MAX, rangeDays, suggestStart } from './plan';
@@ -3490,6 +3490,10 @@ describe('일정 종류: 빠른 입력의 날짜와 시간, 새 일정의 값, �
     const one = calSources('home', kl.filter(k => k.space !== 'work'), () => true, { gcal: false }), ix = calIndex([h, w], allKinds, 'home');
     expect(one.filter(s => s.kind === 'event').map(s => [s.id, s.name])).toEqual([['event', '일정']]); expect(dayItems(T, ix, new Map(), srcOn(one, {})).map(x => x.id)).toEqual(["h"]);
     expect(timeMovable({ key: 'k', src: 'wevent', id: 'w', title: '', from: T, to: T, time: [600, 660] })).toBe(true);
+    // 일정의 만난 사람과 장소를 항목에 싣는다(시간표의 블록에 함께 보인다)
+    const pe = rec({ id: 'pe', kind: 'event', props: { date: T, slot: '19:00~20:00', people: ['가나', '다라', ' ', 3], place: ' 합정 ' } }), it = itemsOf(pe, allKinds.get('event')!, 'home')[0];
+    expect([it.who, it.place]).toEqual([['가나', '다라'], '합정']); expect(whoText(it)).toBe('가나, 다라, 합정'); expect(itemsOf(h, allKinds.get('event')!, 'home')[0]).not.toHaveProperty('who');
+    expect(whoText({ who: ['가', '나', '다', '라', '마'] })).toBe('가, 나, 다 외 2명'); expect(whoText({})).toBe('');
   });
 });
 describe('캘린더의 주와 일 시간표', () => {

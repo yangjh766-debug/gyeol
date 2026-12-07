@@ -16,6 +16,7 @@ export interface CalSrc { id: string; name: string; hue: number; def: boolean; k
 export interface CalItem {
   key: string; src: string; id?: string; title: string;
   core?: boolean; side?: boolean;  // 핵심 3가지인지, 일정표에만 놓은 블록인지(둘을 다르게 그린다. 2026-12-07, 사용자 요청)
+  who?: string[]; place?: string;  // 일정의 만난 사람과 장소(시간표의 블록과 그날 목록에 함께 보인다. 2026-12-07, 사용자 요청)
   from: string; to: string;        // 날짜. 하루짜리는 같다
   time?: [number, number];         // 시간(분)
   tag?: string; done?: boolean; sub?: string;
@@ -32,6 +33,8 @@ const EV_SRC: CalSrc = { id: 'event', name: '일정', hue: 262, def: true, kind:
 // 구분은 기록 창의 「구분」에서 바꾼다(기록의 space를 고친다). 업무 공간이 없으면 예전처럼 일정 하나다
 export const WEV_SRC: CalSrc = { id: 'wevent', name: '업무 일정', hue: 190, def: true, kind: 'event' };
 export const isEventSrc = (src: string): boolean => src === 'event' || src === 'wevent';
+// 일정에 붙여 보일 글: 만난 사람, 그다음 장소. 사람이 넷을 넘으면 앞의 셋과 나머지 수
+export const whoText = (it: { who?: string[]; place?: string }): string => { const w = it.who || [], names = w.length > 4 ? `${w.slice(0, 3).join(', ')} 외 ${w.length - 3}명` : w.join(', '); return [names, it.place || ''].filter(Boolean).join(', '); };
 const HOME: CalSrc[] = [EV_SRC,
   { id: 'todo', name: '할 일', hue: 240, def: true, kind: 'todo' }, { id: 'focus', name: '핵심과 블록', hue: 22, def: true, kind: 'focus' },
   { id: 'diary', name: '일기', hue: 48, def: true, kind: 'diary' }, { id: 'trip', name: '여행', hue: 345, def: true, kind: 'trip' },
@@ -84,7 +87,8 @@ export function itemsOf(r: Rec, k: Kind, space: Space): CalItem[] {
     return isDay(P[a]) ? one(src, P[a], { dateKey: a, ...(only ? { tag: only[0] } : {}), ...x }) : one(src, P[b], { dateKey: b, ...(only ? { tag: only[1] } : {}), ...x });
   };
   if (r.kind === 'chore') return [];
-  if (r.kind === 'event') { const s = parseSlot(String(P.slot || '')); return one(recSpace(r) === 'work' ? 'wevent' : 'event', P.date, s ? { time: [s.from, s.to] } : {}); } // 두 공간의 일정을 모두 낸다. 업무 공간이 없으면 업무 일정의 출처가 없어 보이지 않는다
+  if (r.kind === 'event') { const s = parseSlot(String(P.slot || '')), who = (Array.isArray(P.people) ? P.people : []).filter((x: unknown): x is string => typeof x === 'string' && !!x.trim()).slice(0, 8), place = typeof P.place === 'string' ? P.place.trim().slice(0, 40) : '';
+    return one(recSpace(r) === 'work' ? 'wevent' : 'event', P.date, { ...(s ? { time: [s.from, s.to] as [number, number] } : {}), ...(who.length ? { who } : {}), ...(place ? { place } : {}) }); } // 두 공간의 일정을 모두 낸다. 업무 공간이 없으면 업무 일정의 출처가 없어 보이지 않는다
   if (space === 'home' && r.kind === 'todo') return one('todo', P.date, { tag: '기한', done: isDone(k, r) });
   if (space === 'home' && r.kind === 'diary') return one('diary', P.date);
   if (space === 'home' && r.kind === 'trip') return span('trip', 'date', 'end');
