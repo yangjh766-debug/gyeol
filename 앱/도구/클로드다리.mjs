@@ -66,12 +66,17 @@ const READ = {
   mail: (process.env.JACHWI_MAIL_TOOLS || READ_TOOLS.mail.join(',')).split(',').map(x => x.trim()).filter(Boolean), // 제목과 보낸 사람을 주는 찾기 도구만. 본문을 여는 도구는 허락하지 않는다
 };
 const EXT_NAME = { calendar: '달력', mail: '메일' };
+// 화면 없는 실행은 기본으로 연결을 기다리지 않고 시작해서, 첫 줄(init)의 도구 목록에 claude.ai 커넥터가 빠지는 때가 많다(2026-12-08, 깨끗한 환경에서 여덟 번에 일곱 번 빠졌다.
+// 다른 맥에서 받은 사람이 「구글 캘린더 커넥터가 연결되어 있는지 확인해 주세요」에서 막혔다). 커넥터를 여는 실행에는 연결을 기다렸다가 시작하게 하는 값을 준다(일곱 번 모두 보였다. 2초쯤 더 걸린다).
+// 이 값이 있어야 첫 줄에서 낯선 도구를 확인하는 검사도 뜻이 있다
+const connEnv = () => ({ ...process.env, MCP_CONNECTION_NONBLOCKING: '0' });
 let seen = null;
 // 지금 보이는 도구 이름들. 화면 없는 실행의 첫 줄(init)에 적혀 나온다. 30분 동안은 다시 묻지 않는다
 async function seenTools() {
   if (seen && Date.now() - seen.at < 30 * 60 * 1000) return seen.tools;
-  const c = await run('claude', ['-p', '"확인"이라고만 답한다.', '--output-format', 'stream-json', '--verbose', '--model', 'haiku', '--mcp-config', MCP, '--tools', '', '--permission-mode', 'dontAsk', '--no-session-persistence', '--disable-slash-commands'], 120000);
-  for (const line of String(c.out).split('\n')) { try { const j = JSON.parse(line); if (j.type === 'system' && j.subtype === 'init' && Array.isArray(j.tools)) { seen = { at: Date.now(), tools: j.tools.map(String) }; return seen.tools; } } catch { /* 다른 줄은 넘긴다 */ } }
+  const c = await run('claude', ['-p', '"확인"이라고만 답한다.', '--output-format', 'stream-json', '--verbose', '--model', 'haiku', '--mcp-config', MCP, '--tools', '', '--permission-mode', 'dontAsk', '--no-session-persistence', '--disable-slash-commands'], 120000, connEnv());
+  // 커넥터가 하나도 보이지 않은 목록은 기억하지 않는다(방금 연결했거나 연결이 늦은 때 30분 동안 없는 것으로 알지 않게)
+  for (const line of String(c.out).split('\n')) { try { const j = JSON.parse(line); if (j.type === 'system' && j.subtype === 'init' && Array.isArray(j.tools)) { const tools = j.tools.map(String); seen = tools.some(t => t.startsWith('mcp__claude_ai_')) ? { at: Date.now(), tools } : null; return tools; } } catch { /* 다른 줄은 넘긴다 */ } }
   return null;
 }
 // 허락할 읽기 도구(allow), 이름으로 막을 나머지 연결 도구(deny), 찾지 못한 것(missing). 계산은 src/bridgetools.ts
@@ -93,7 +98,7 @@ async function runClaude(job, again = false) {
     : ['-p', prompt, '--output-format', 'json', '--model', MODEL, '--mcp-config', MCP, '--strict-mcp-config', '--tools', 'WebSearch', ...web, '--allowedTools', 'mcp__jachwi', 'WebSearch', ...web, ...tail];
   const note = conn.missing.length ? `\n(${conn.missing.map(x => EXT_NAME[x]).join('과 ')} 연결을 찾지 못해 그 재료 없이 썼습니다. 이 맥의 Claude Code에 구글 캘린더와 지메일 커넥터가 연결되어 있는지 확인해 주세요.)` : '';
   const res = await new Promise(resolve => {
-    const child = spawn('claude', args, { cwd: work, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('claude', args, { cwd: work, stdio: ['ignore', 'pipe', 'pipe'], ...(open ? { env: connEnv() } : {}) });
     let out = '', err = '', visible = null, stray = null;
     const timer = setTimeout(() => { child.kill('SIGTERM'); }, LIMIT);
     child.stdout.on('data', d => { out += d;
@@ -129,7 +134,7 @@ async function runAgenda(prompt, again = false) {
   // 막지 못한 도구가 하나라도 보이면(결 도구 포함) 아래에서 일을 시작하기 전에 멈춘다
   const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--model', MODEL, '--mcp-config', MCP, '--tools', '', '--allowedTools', ...allow, ...(deny.length ? ['--disallowedTools', ...deny] : []), '--permission-mode', 'dontAsk', '--no-session-persistence', '--disable-slash-commands'];
   const res = await new Promise(resolve => {
-    const child = spawn('claude', args, { cwd: work, stdio: ['ignore', 'pipe', 'pipe'] }); let out = '', err = '', visible = null, stray = null;
+    const child = spawn('claude', args, { cwd: work, stdio: ['ignore', 'pipe', 'pipe'], env: connEnv() }); let out = '', err = '', visible = null, stray = null;
     const timer = setTimeout(() => child.kill('SIGTERM'), 150000);
     child.stdout.on('data', d => { out += d;
       if (!visible && out.includes('"subtype":"init"')) for (const line of out.split('\n')) { try { const j = JSON.parse(line); if (j.type === 'system' && j.subtype === 'init') { visible = (j.tools || []).map(String); const bad = strays(visible, allow); if (bad.length) { stray = bad; child.kill('SIGTERM'); } } } catch { /* 아직 다 오지 않은 줄 */ } } });
@@ -160,7 +165,7 @@ async function runCreate(event, again = false) {
   if (why) return { ok: false, ...(why === 'connector' ? { missing: true } : { noTool: true }), text: CREATE_MISSING[why] };
   const args = ['-p', gcalPrompt(c.value), '--output-format', 'stream-json', '--verbose', '--model', MODEL, '--mcp-config', MCP, '--tools', '', '--allowedTools', ...allow, ...(deny.length ? ['--disallowedTools', ...deny] : []), '--permission-mode', 'dontAsk', '--no-session-persistence', '--disable-slash-commands'];
   const res = await new Promise(resolve => {
-    const child = spawn('claude', args, { cwd: work, stdio: ['ignore', 'pipe', 'pipe'] }); let out = '', err = '', visible = null, stray = null;
+    const child = spawn('claude', args, { cwd: work, stdio: ['ignore', 'pipe', 'pipe'], env: connEnv() }); let out = '', err = '', visible = null, stray = null;
     const timer = setTimeout(() => child.kill('SIGTERM'), 150000);
     child.stdout.on('data', d => { out += d;
       if (!visible && out.includes('"subtype":"init"')) for (const line of out.split('\n')) { try { const j = JSON.parse(line); if (j.type === 'system' && j.subtype === 'init') { visible = (j.tools || []).map(String); const bad = strays(visible, allow); if (bad.length) { stray = bad; child.kill('SIGTERM'); } } } catch { /* 아직 다 오지 않은 줄 */ } } });
@@ -179,8 +184,8 @@ async function runCreate(event, again = false) {
 }
 
 /* ---------- 하루 한 문제: 코덱스가 내고 클로드가 검산한다 ---------- */
-const run = (cmd, args, limit = LIMIT) => new Promise(resolve => {
-  const child = spawn(cmd, args, { cwd: work, stdio: ['ignore', 'pipe', 'pipe'] }); let out = '', err = '';
+const run = (cmd, args, limit = LIMIT, env) => new Promise(resolve => {
+  const child = spawn(cmd, args, { cwd: work, stdio: ['ignore', 'pipe', 'pipe'], ...(env ? { env } : {}) }); let out = '', err = '';
   const timer = setTimeout(() => child.kill('SIGTERM'), limit);
   child.stdout.on('data', d => { out += d; }); child.stderr.on('data', d => { err += d; });
   child.on('error', e => { clearTimeout(timer); resolve({ code: -1, out, err: e.message }); });
