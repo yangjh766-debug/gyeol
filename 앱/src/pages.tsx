@@ -57,7 +57,8 @@ export function Today() {
   const T = today(), d = parseD(T), all = allRecs(), ym = T.slice(0, 7), p = prefsOf(S.settings), on = (id: string) => kindOn(id, p.hidden);
   // 업무 공간으로 바꾸면 오늘 화면이 업무 카드로 바뀐다(틀은 같고 카드만 다르다). 왼쪽의 기록도 업무 쪽 종류(업무 공간의 종류와 회의록)만 보인다
   const work = UI.space === 'work' && hasWork(), isWork = (r: Rec) => S.kinds.get(r.kind)?.space === 'work' || r.kind === 'meeting' || (r.kind === 'event' && r.space === 'work');
-  const mine = all.filter(r => !NOT_TRACE.includes(r.kind) && !S.kinds.get(r.kind)?.sub && (work ? isWork(r) && r.kind !== 'wpack' : S.kinds.get(r.kind)?.space !== 'work' && !(r.kind === 'event' && r.space === 'work')) && (r.props.date === T || (!r.sample && ymd(new Date(r.createdAt)) === T))).sort((a, b) => a.createdAt - b.createdAt);
+  // 날짜가 오늘이거나 오늘 만든 기록. 일정은 그날의 계획이라 날짜가 오늘인 것만 넣는다(다른 날의 약속을 오늘 입력했다고 오늘의 발자취에 올리지 않는다. 2026-12-08, 사용자 지적)
+  const mine = all.filter(r => !NOT_TRACE.includes(r.kind) && !S.kinds.get(r.kind)?.sub && (work ? isWork(r) && r.kind !== 'wpack' : S.kinds.get(r.kind)?.space !== 'work' && !(r.kind === 'event' && r.space === 'work')) && (r.props.date === T || (!r.sample && r.kind !== 'event' && ymd(new Date(r.createdAt)) === T))).sort((a, b) => a.createdAt - b.createdAt);
   const tk = S.kinds.get('todo'), todos = recsOf('todo').filter(r => !isDone(tk, r) && ((r.props.date && r.props.date <= T) || (r.props.imp && r.props.urg))).sort((a, b) => String(a.props.date || '9').localeCompare(String(b.props.date || '9')));
   const chores = recsOf('chore').filter(r => !r.props.paused && !r.props.issue && r.props.date && r.props.date <= T).sort((a, b) => (PRIO[a.props.prio] ?? 1) - (PRIO[b.props.prio] ?? 1));
   const diary = recsOf('diary').find(r => r.props.date === T), ago = recsOf('diary').filter(r => r.props.date && r.props.date < T && String(r.props.date).slice(5) === T.slice(5));
