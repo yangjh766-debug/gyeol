@@ -31,3 +31,24 @@ export function createTools(tools: string[]): { allow: string[]; deny: string[];
 }
 // 실행의 첫 줄에 보인 도구 가운데 허락하지 않은 것(하나라도 있으면 시작하기 전에 멈춘다). keep: 따로 허락한 이름 앞부분(일기 초안의 결 도구)
 export const strays = (visible: string[], allow: string[], keep: string[] = []): string[] => visible.filter(t => !allow.includes(t) && !keep.some(k => t.startsWith(k)));
+
+// 업무 연동(2026-12-10, 사용자 요청: 업무에 슬랙과 지메일, 구글 드라이브를 연동): 받은 요청 가져오기와 관련 자료 찾기에 허락하는 읽기 도구.
+// 메일은 찾기 도구 하나(제목, 보낸 사람, 미리보기 글. 본문을 여는 도구는 주지 않는다), 슬랙은 찾기와 읽기 도구(보내기, 초안, 예약, 캔버스 만들기는 주지 않는다),
+// 드라이브는 찾기와 최근 파일 목록(내용을 내려받거나 읽는 도구, 만들기, 공유, 휴지통은 주지 않는다). 결 도구를 포함한 나머지 연결 도구는 모두 이름으로 막는다.
+export const INBOUND_TOOLS: Record<string, string[]> = {
+  mail: ['search_threads'],
+  slack: ['slack_search_public', 'slack_search_public_and_private', 'slack_read_channel', 'slack_read_thread', 'slack_search_channels', 'slack_search_users'],
+  kakao: ['kakao_list_chats', 'kakao_read_messages', 'kakao_search'], // 이 맥에 따로 둔 카카오톡 읽기 도구. 첨부를 받는 도구는 주지 않는다
+  drive: ['search_files', 'list_recent_files'],
+};
+export const INBOUND_SERVER: Record<string, RegExp> = { mail: SERVER_OF.mail, slack: /^mcp__claude_ai_.*Slack__/i, kakao: /^mcp__kakao__/i, drive: /^mcp__claude_ai_.*Drive__/i };
+// allow: 고른 출처의 읽기 도구, missing: 연결을 찾지 못한 출처, ok: 하나라도 읽을 수 있는지
+export function inboundTools(tools: string[], srcs: string[], read: Record<string, string[]> = INBOUND_TOOLS): { allow: string[]; deny: string[]; missing: string[]; ok: boolean } {
+  const allow: string[] = [], missing: string[] = [];
+  for (const x of srcs) { const hit = INBOUND_SERVER[x] ? tools.filter(t => INBOUND_SERVER[x].test(t) && (read[x] || []).includes(last(t))) : []; if (hit.length) allow.push(...hit); else missing.push(x); }
+  return { allow, missing, deny: tools.filter(t => conn(t) && !allow.includes(t)), ok: allow.length > 0 };
+}
+// 읽다가 오류가 난 출처: 그 출처의 도구를 불렀는데 한 번도 성공하지 못한 곳(로그인이 풀렸거나 권한이 없는 때). bad: 오류로 끝난 도구 이름, good: 성공한 도구 이름
+export function inboundUnread(srcs: string[], bad: string[], good: string[]): string[] {
+  return srcs.filter(x => INBOUND_SERVER[x] && bad.some(t => INBOUND_SERVER[x].test(t)) && !good.some(t => INBOUND_SERVER[x].test(t)));
+}

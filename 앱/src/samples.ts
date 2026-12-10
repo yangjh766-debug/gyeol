@@ -8,6 +8,7 @@ import type { FixedCost, Routine } from './prefs';
 import { firstFrom, repOf } from './repeat';
 import type { RawSms } from './cardsms';
 import type { RawNote } from './notesdb';
+import type { InItem } from './inbound';
 
 type In = RecInput & { kind: string; id?: string };
 // 날짜(YYYY-MM-DD)의 다음 주 수요일(한 주는 월요일부터)
@@ -290,5 +291,23 @@ export function sampleDocs(now = Date.now()): In[] {
     doc(6, '겨울 여행 준비 목록.md', '마크다운', 2, 1, { tags: ['여행'], people: ['민준'], body: '민준과 가는 겨울 여행의 준비물과 예약할 것을 적은 목록. 숙소, 기차표, 두꺼운 양말.' }),
     doc(7, '초안/예산 계획표.xlsx', '엑셀', 30, 1, { body: '항목 금액 비고 모임 장소 대관 간식 책 구입' }),
     doc(8, '참고 논문 모음.pdf', 'PDF', 45, 0, { why: 'name' }),
+  ];
+}
+
+// 업무 연동의 샘플(모두 지어낸 것). 샘플 판은 메일과 메신저, 드라이브를 읽지 않고 이 후보로 같은 화면을 보여 준다(InboundViews.tsx)
+export function sampleInbound(T: string): InItem[] {
+  return [
+    { id: 'mail:sample-1', src: 'mail', kind: 'ask', title: '11월 결산 전표 목록 보내기', who: '김가나', date: addDays(T, -1), note: '감사 준비에 필요하니 이번 주 금요일까지 전표 목록을 보내 달라는 요청', link: '' },
+    { id: 'slack:sample-2', src: 'slack', kind: 'ask', title: '법인카드 한도 변경 승인', who: '박다라', date: T, note: '출장 일정 때문에 이번 주 안에 한도를 올려 달라는 요청', link: '' },
+    { id: 'kakao:sample-3', src: 'kakao', kind: 'ask', title: '물류 견적서 수정본 확인', who: '최 과장', date: T, note: '수정한 견적서를 보냈으니 단가를 확인해 달라는 요청', link: '' },
+    { id: 'mail:sample-4', src: 'mail', kind: 'wait', title: '외부감사 착수 회의 날짜 회신', who: 'A회계법인', date: addDays(T, -3), note: '착수 회의 날짜를 물었고 아직 답을 받지 못함', link: '' },
+  ];
+}
+export function sampleFind(title: string, T: string): InItem[] {
+  const t = (title || '업무').replace(/\s+/g, ' ').trim().slice(0, 24);
+  return [
+    { id: 'drive:sample-f1', src: 'drive', kind: 'file', title: `${t} 검토 자료`, who: '이 팀장', date: addDays(T, -2), note: '제목에 같은 말이 들어 있는 스프레드시트', link: '' },
+    { id: 'mail:sample-f2', src: 'mail', kind: 'file', title: `Re: ${t} 관련 문의`, who: '김가나', date: addDays(T, -4), note: '이 업무를 두고 주고받은 메일', link: '' },
+    { id: 'slack:sample-f3', src: 'slack', kind: 'file', title: `${t} 진행 상황 공유`, who: '박다라', date: addDays(T, -1), note: '진행 상황을 물은 메시지', link: '' },
   ];
 }

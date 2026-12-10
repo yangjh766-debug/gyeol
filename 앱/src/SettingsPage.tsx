@@ -26,6 +26,7 @@ import { readBackupZip } from './restore';
 import { ZipEntry, zipData, ZipWriter } from './zip';
 import { NotesSettings, RemindSettings, settingsJump, SmsSettings, SpendRules } from './PullViews';
 import { ClaudeLink, WorkLink } from './ClaudeLink';
+import { InboundSettings } from './InboundViews';
 import pkg from '../package.json';
 const APP_VERSION: string = pkg.version;
 import { DocsSettings } from './DocViews';
@@ -157,6 +158,7 @@ function Auto() {
       <Row name="구글 캘린더로 보내기" desc="날짜가 있는 기록으로 구글 캘린더에 일정을 만듭니다. 보낼 때마다 확인을 받고, 일정을 만들기만 합니다. 이미 있는 일정을 수정하거나 삭제하지 않습니다. 제목, 날짜, 시간, 장소만 보내고 본문은 보내지 않습니다"><Sw on={p.connect.calendarWrite} label="구글 캘린더로 보내기" onChange={v => saveSettings({ connect: { ...p.connect, calendarWrite: v } })} /></Row>
       <Row name="받은 메일" desc="제목과 보낸 사람만 참고합니다. 본문은 읽지 않고 기록에 옮겨 적지 않습니다"><Sw on={p.connect.mail} label="받은 메일 사용" onChange={v => saveSettings({ connect: { ...p.connect, mail: v } })} /></Row>
       {p.connect.calendar || p.connect.mail ? <p className="note-ex">연결되어 있지 않거나 읽을 수 없으면 결 앱의 기록만으로 작성하고, 그 사실을 보고에 적습니다.</p> : null}</section>
+    <InboundSettings />
     <section>{head('review', '주간 돌아보기', '한 달 기록을 읽고 변화 세 가지와 이번 주 할 일 세 가지를 정리합니다.')}
       <Row name="요일"><Select label="돌아보기 요일" value={String(p.times.reviewDow)} options={WEEKDAYS.map((w, i) => [String(i), w + '요일'] as [string, string])} onChange={v => setTime('reviewDow', Number(v))} /></Row>
       <Row name="실행 시각"><Hour label="주간 돌아보기 실행 시각" value={p.times.review} onChange={h => setTime('review', h)} /></Row></section>

@@ -2145,3 +2145,10 @@ p.pim-msg{display:block}
 .zc.dm-d{fill:var(--ink-3)}
 .zleg .chip i.dm-k-dirs{border-radius:2px;background:var(--ink-3);height:6px}
 .dm-box .btns{margin-top:10px}
+
+/* 업무 연동(2026-12-10): 받은 요청 카드와 기록 창의 관련 자료 칸. 줄마다 제목과 작은 글, 오른쪽에 버튼. 좁으면 버튼이 아래로 내려간다 */
+.ib-i{align-items:flex-start;flex-wrap:wrap}
+.ib-i .o{flex:1 1 220px} .ib-i .o small{display:block;line-height:1.5} .ib-i .ib-n{color:var(--ink-2)}
+.ib-c{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ib-p{cursor:pointer} .ib-p>input{margin-top:4px;flex:none}
+.ibox .trow:first-of-type{border-top:0} .ibox .btns{margin-top:10px} .ibox .note-ex{padding:6px 0 0}

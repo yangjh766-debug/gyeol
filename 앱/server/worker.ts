@@ -21,6 +21,7 @@ import { checkInboxAnswer, inboxPrompt, inboxText, SEND_TO } from '../src/inbox'
 import { coreOf, focusBrief, focusCandidates, focusFromAnswer, focusPrompt, parseSlot } from '../src/focus';
 import { Agenda, agendaFromAnswer, agendaOf, agendaPrompt, agendaRangeFromAnswer, agendaRangePrompt, dayRange, placePicks, RANGE_MAX, rangeDays, slotText } from '../src/plan';
 import { cleanSend, dayLink, gcalFromAnswer, Sent, sentOf, whenKey } from '../src/gcal';
+import { findHints, findPrompt, IN_SRC, inboundFromAnswer, inboundPrompt, srcsOf } from '../src/inbound';
 import { eventSpans } from '../src/event';
 import { checkMeeting, fromMeeting, HAND_TO, handwritingJob, handwritingPlan, handwritingReport, MeetAnswer, meetingFollowUp, meetingPlan, meetingPrompt, meetingReport, meetingSide, splitSummary, TODO_KINDS } from '../src/intake';
 import { ACT_TEXT, actTargets, canRun, Mark, markId, marksFor, Rule, ruleCap, ruleJob, RuleRun, rulesDue, rulesOf, scopeTargets, scopeText, watchKeys, whenText } from '../src/rules';
@@ -1148,6 +1149,29 @@ async function agendaFetch(env: Env): Promise<Response> {
     return json({ agenda: doc, count: doc.events.length, tools: out.used || [], visible: out.visible || [], blocked: (out.blocked || []).length, called: out.called || [], denied: out.denied || [] });
   } catch { return json({ error: '클로드 다리가 꺼져 있어 달력 일정을 가져오지 못했습니다.' }, 503); }
 }
+/* ---------- 업무 연동(2026-12-10, 사용자 요청: 업무에 슬랙과 지메일, 구글 드라이브를 연동) ----------
+   받은 요청 가져오기(do: fetch)와 관련 자료 찾기(do: find, id: 기록). 설정에서 켠 출처(메일, 슬랙, 드라이브)만 다리로 넘기고, 다리는 그 출처의 읽기 도구만 허락한다.
+   지시문은 여기서 만든다(화면이 보낸 글을 지시문에 넣지 않는다. 찾기의 찾을 말은 기록의 제목과 프로젝트, 기다리는 상대에서 고른다). 답은 inbound.ts가 검사하고 화면에 돌려주기만 한다.
+   기록을 만들거나 고치지 않는다(추가와 붙이기는 사용자가 화면에서 고른 것만 한다). 자동화, 규칙, 클로드 요청에서는 부르지 않는다(사용자가 버튼을 누를 때만). */
+async function inboundRun(req: Request, env: Env): Promise<Response> {
+  const a: any = await req.json().catch(() => ({})), find = a?.do === 'find';
+  if (a?.auto || a?.rule || a?.ask) return json({ error: '업무 연동은 화면에서 버튼을 누를 때만 실행합니다' }, 403);
+  const { recs, settings } = await loadAll(env), p = prefsOf(settings), T = kstToday(), on = srcsOf(p.connect);
+  const srcs = find ? on : on.filter(s => s !== 'drive');
+  if (!srcs.length) return json({ skipped: true, note: find ? '설정의 자동화에 있는 업무 연동에서 읽을 곳을 켜 주세요' : '설정의 자동화에 있는 업무 연동에서 메일이나 슬랙, 카카오톡을 켜 주세요' });
+  let prompt = '';
+  if (find) { const r = recs.find(x => x.id === String(a?.id || '') && !x.deleted); if (!r || !r.title.trim()) return json({ error: '제목이 있는 기록에서 찾을 수 있습니다' }, 400); prompt = findPrompt(srcs, r.title, findHints(r.props), T); }
+  else prompt = inboundPrompt(srcs, T);
+  try {
+    const res = await fetch(bridgeUrl(env) + '/inbound', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (env.TOKEN || 'dev') }, body: JSON.stringify({ prompt, srcs }) });
+    if (res.status === 404) return json({ error: '클로드 다리가 예전 버전입니다. 결 앱을 껐다가 다시 켜면 사용할 수 있습니다.' }, 502);
+    const out: any = await res.json().catch(() => ({})), miss = (Array.isArray(out.missing) ? out.missing : []).filter((s: string) => (IN_SRC as string[]).includes(s));
+    const unread = (Array.isArray(out.unread) ? out.unread : []).filter((s: string) => (IN_SRC as string[]).includes(s));
+    const got = res.ok && out.ok ? inboundFromAnswer(out.json, srcs, T, { find }) : { error: String(out.text || '읽지 못했습니다') };
+    if ('error' in got) return json({ error: got.error, missing: miss, unread, tools: out.used || [] }, 502);
+    return json({ items: got.items, dropped: got.dropped, at: Date.now(), srcs, missing: miss, unread, tools: out.used || [], visible: out.visible || [], blocked: (out.blocked || []).length, called: out.called || [], denied: out.denied || [] });
+  } catch { return json({ error: '클로드 다리가 꺼져 있어 읽지 못했습니다. 맥에서 결 앱을 켜면 사용할 수 있습니다.' }, 503); }
+}
 /* ---------- 기간의 달력 일정 읽기(캘린더 화면, 2026-12-01) ----------
    캘린더 화면의 「구글 캘린더 다시 불러오기」가 보는 기간(6주까지)을 한 번에 읽는다. 설정에서 달력을 켰을 때만 다리로 넘기고, 다리는 하루 가져오기와 같이 일정 목록 도구만 허락한다.
    도구 없이 뽑은 JSON을 여기서 검사하고(기간 밖의 날짜, 형식이 틀린 시간은 버린다) 날짜마다 하나씩 저장한다(일정이 없는 날도 빈 묶음). 읽지 못하면 앞서 읽은 것을 그대로 둔다. 자동으로 되풀이하지 않는다 */
@@ -1375,9 +1399,9 @@ async function mcp(req: Request, env: Env, work = false): Promise<Response> {
   const one = async (m: any) => {
     if (m.id === undefined || m.id === null) return null; // 알림에는 답하지 않는다
     try {
-      if (m.method === 'initialize' && !work) return { jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'jachwi', title: '결', version: '1.7.4' }, instructions: '결 앱은 사용자의 개인 기록 공간이다(일기, 영화와 책과 음악, 가계부, 할 일, 집안일, 회의록, 메모). 표지를 붙일 때는 find_cover로 후보를 받아 set_cover로 붙인다. 기록을 만들거나 고치기 전에 list_kinds로 속성 이름을 확인한다. 사용자가 시키지 않은 기록은 지우거나 덮어쓰지 않는다. 일기 초안을 쓸 때는 day_footprint로 재료를 모은다. 메모에는 단계 속성이 있다(임시, 문헌, 영구, 구조. 비어 있으면 임시). 메모끼리는 본문의 [[제목]]으로 연결한다. 요리: 재료는 add_foods로 한 번에 등록하고, 사진은 get_photo로 보고, 레시피 링크는 read_link로 읽는다. 사진에서 읽지 못한 날짜나 링크에 없는 레시피는 지어내지 않는다. 손글씨 사진에서 옮겨 적은 글은 add_handwriting으로 넣고, 읽지 못한 단어는 [?]로 적는다. 회의록을 get_record로 열면 그 회의에서 나온 할 일이 아래에 함께 나온다. 기록 사이의 관계(프로젝트, 본문 연결, 회의에서 나옴, 출처 따위)는 get_relations로, 사람이나 장소 이름으로 이어진 기록은 find_by_name으로 읽는다. 사용자가 자료(표나 목록)를 표로 만들어 달라고 하면 list_kinds로 같은 내용을 담는 종류가 있는지 먼저 보고, 있으면 add_rows로 그 종류에 넣고, 없으면 create_table로 표를 만든 뒤 add_rows로 줄을 넣는다(어느 기록 안에 두라고 하면 parent에 그 기록의 id). 칸 이름은 짧은 한국어로, 유형은 값에 맞게(가짓수가 적으면 선택, 쉼표로 나뉜 짧은 값이면 태그) 정한다. 줄 값은 자료에 있는 그대로 넣고 지어내지 않는다. 표나 종류를 칸반, 캘린더, 리스트 같은 다른 보기로 보여 달라거나 정렬과 필터를 바꿔 달라고 하면 set_view로 그 표의 보기 설정만 바꾸고 기록은 고치지 않는다. 가계부: 카드 문자로 들어오는 지출은 같은 가맹점의 가장 최근 지출에 적힌 분류, 태그, 제목을 저절로 따른다. 사용자가 어느 가맹점의 지출을 앞으로 일관되게 반영해 달라고 하면, 그 가맹점의 가장 최근 지출을 update_record로 원하는 분류와 태그로 고치고 다음부터 같은 가맹점은 그대로 들어온다고 알린다. 기록의 종류를 바꿔 달라는 요청(개인의 할 일을 업무로 따위)은 move_record로 한다. 가맹점 이름에 어떤 말이 들어 있으면 늘 같은 분류로 넣어 달라는 요청(예: CU는 앞으로 편의점으로)은 set_spend_rule로 규칙을 만든다(분류가 선택지에 없으면 함께 더해진다). 분류 같은 선택 속성에 선택지만 더해 달라는 요청은 add_options로 한다. 선택지를 지우거나 이름을 바꾸는 일, 속성을 더하거나 지우는 일은 도구가 없으니 설정이나 표 머리의 칸 메뉴에서 직접 하도록 안내한다. 기록 안의 표는 get_record로 그 기록의 표 이름을 보고 parent에 그 기록의 id를 준다. 쓸 수 있는 보기와 지금 보기는 list_kinds의 보기에 있다.' } };
+      if (m.method === 'initialize' && !work) return { jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'jachwi', title: '결', version: '1.8.0' }, instructions: '결 앱은 사용자의 개인 기록 공간이다(일기, 영화와 책과 음악, 가계부, 할 일, 집안일, 회의록, 메모). 표지를 붙일 때는 find_cover로 후보를 받아 set_cover로 붙인다. 기록을 만들거나 고치기 전에 list_kinds로 속성 이름을 확인한다. 사용자가 시키지 않은 기록은 지우거나 덮어쓰지 않는다. 일기 초안을 쓸 때는 day_footprint로 재료를 모은다. 메모에는 단계 속성이 있다(임시, 문헌, 영구, 구조. 비어 있으면 임시). 메모끼리는 본문의 [[제목]]으로 연결한다. 요리: 재료는 add_foods로 한 번에 등록하고, 사진은 get_photo로 보고, 레시피 링크는 read_link로 읽는다. 사진에서 읽지 못한 날짜나 링크에 없는 레시피는 지어내지 않는다. 손글씨 사진에서 옮겨 적은 글은 add_handwriting으로 넣고, 읽지 못한 단어는 [?]로 적는다. 회의록을 get_record로 열면 그 회의에서 나온 할 일이 아래에 함께 나온다. 기록 사이의 관계(프로젝트, 본문 연결, 회의에서 나옴, 출처 따위)는 get_relations로, 사람이나 장소 이름으로 이어진 기록은 find_by_name으로 읽는다. 사용자가 자료(표나 목록)를 표로 만들어 달라고 하면 list_kinds로 같은 내용을 담는 종류가 있는지 먼저 보고, 있으면 add_rows로 그 종류에 넣고, 없으면 create_table로 표를 만든 뒤 add_rows로 줄을 넣는다(어느 기록 안에 두라고 하면 parent에 그 기록의 id). 칸 이름은 짧은 한국어로, 유형은 값에 맞게(가짓수가 적으면 선택, 쉼표로 나뉜 짧은 값이면 태그) 정한다. 줄 값은 자료에 있는 그대로 넣고 지어내지 않는다. 표나 종류를 칸반, 캘린더, 리스트 같은 다른 보기로 보여 달라거나 정렬과 필터를 바꿔 달라고 하면 set_view로 그 표의 보기 설정만 바꾸고 기록은 고치지 않는다. 가계부: 카드 문자로 들어오는 지출은 같은 가맹점의 가장 최근 지출에 적힌 분류, 태그, 제목을 저절로 따른다. 사용자가 어느 가맹점의 지출을 앞으로 일관되게 반영해 달라고 하면, 그 가맹점의 가장 최근 지출을 update_record로 원하는 분류와 태그로 고치고 다음부터 같은 가맹점은 그대로 들어온다고 알린다. 기록의 종류를 바꿔 달라는 요청(개인의 할 일을 업무로 따위)은 move_record로 한다. 가맹점 이름에 어떤 말이 들어 있으면 늘 같은 분류로 넣어 달라는 요청(예: CU는 앞으로 편의점으로)은 set_spend_rule로 규칙을 만든다(분류가 선택지에 없으면 함께 더해진다). 분류 같은 선택 속성에 선택지만 더해 달라는 요청은 add_options로 한다. 선택지를 지우거나 이름을 바꾸는 일, 속성을 더하거나 지우는 일은 도구가 없으니 설정이나 표 머리의 칸 메뉴에서 직접 하도록 안내한다. 기록 안의 표는 get_record로 그 기록의 표 이름을 보고 parent에 그 기록의 id를 준다. 쓸 수 있는 보기와 지금 보기는 list_kinds의 보기에 있다.' } };
       if (m.method === 'ping') return { jsonrpc: '2.0', id: m.id, result: {} };
-      if (work && m.method === 'initialize') { await workSeen(env); return { jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'gyeol-work', title: '결 작업 기록', version: '1.7.4' }, instructions: WORK_GUIDE } }; }
+      if (work && m.method === 'initialize') { await workSeen(env); return { jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'gyeol-work', title: '결 작업 기록', version: '1.8.0' }, instructions: WORK_GUIDE } }; }
       if (m.method === 'tools/list') return { jsonrpc: '2.0', id: m.id, result: { tools: work ? WORK_TOOLS : TOOLS } };
       if (m.method === 'tools/call') { try { const out = work ? await callWork(env, m.params?.name, m.params?.arguments || {}) : await callTool(env, m.params?.name, m.params?.arguments || {}); return { jsonrpc: '2.0', id: m.id, result: typeof out === 'string' ? { content: [{ type: 'text', text: out }] } : out }; } catch (e: any) { return { jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: String(e?.message || e) }], isError: true } }; } }
       return { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: '지원하지 않는 요청입니다: ' + m.method } };
@@ -1429,6 +1453,7 @@ export default {
     if (path === '/api/focus' && req.method === 'POST') return focusToday(env);
     if (path === '/api/agenda' && req.method === 'POST') return agendaFetch(env);
     if (path === '/api/agenda/range' && req.method === 'POST') return agendaRange(req, env);
+    if (path === '/api/inbound' && req.method === 'POST') return inboundRun(req, env);
     if (path === '/api/calendar/send' && req.method === 'POST') return calendarSend(req, env);
     if (path === '/api/meeting' && req.method === 'POST') return meetingTidy(req, env);
     if (path === '/api/relate' && req.method === 'POST') return relate(req, env);

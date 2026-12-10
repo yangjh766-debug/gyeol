@@ -27,6 +27,7 @@ import { RevisitBody, revisitState } from './RevisitViews';
 import { paraOn } from './ParaViews';
 import { ontologyOn, peopleOn } from './RelationViews';
 import { TodayPhotos, todayPhotoCount, useDayPhotos } from './PhotoPick';
+import { InboundBody, inboundOn, inboundState } from './InboundViews';
 import { DueBody, dueDrill, MeetBody, meetState, overDrill, PackBody, packNow, projDrill, ProjBody, waitDrill, WaitBody, weekDrill, WeekBody, workState } from './WorkViews';
 
 const PRIO: Record<string, number> = { 높음: 0, 보통: 1, 낮음: 2 };
@@ -92,6 +93,8 @@ export function Today() {
       cards.push({ id: 'wtoday', title: '오늘 할 업무', now: ws.due.length > 0, n: ws.due.length || undefined, sum: one(ws.due), body: <DueBody s={ws} /> });
       cards.push({ id: 'wwait', title: '회신 대기', method: 'gtdWait', now: ws.over.length > 0, n: ws.waits.length || undefined, sum: ws.waits.length ? `${ws.waits[0].rec.title}, ${ws.waits[0].days}일째${ws.over.length ? `, ${ws.limit}일 넘긴 것 ${ws.over.length}건` : ''}` : '없음', body: <WaitBody s={ws} /> });
       cards.push({ id: 'wweek', title: '이번 주 마감', now: false, n: ws.week.length || undefined, sum: one(ws.week), body: <WeekBody s={ws} /> });
+      // 받은 요청(2026-12-10): 설정에서 메일, 슬랙, 카카오톡 가운데 하나를 켰을 때만. 새로 확인할 것이 있으면 위로 올라온다
+      if (inboundOn()) { const ib = inboundState(); cards.push({ id: 'winb', title: '받은 요청', now: ib.list.length > 0, n: ib.list.length || undefined, sum: ib.list.length ? ib.list[0].title : ib.got ? '새로 확인할 것 없음' : '아직 가져오지 않음', body: <InboundBody /> }); }
     }
     if (on('wproject')) cards.push({ id: 'wproj', title: '진행 중인 프로젝트', now: false, n: ws.projects.length || undefined, sum: ws.projects.map(x => x.title).slice(0, 2).join(', ') || '없음', body: <ProjBody s={ws} /> });
     if (on('meeting') || on('wdecision')) cards.push({ id: 'wmeet', title: '회의록과 결정', now: mt.today > 0, n: mt.meets.length + mt.decs.length || undefined, sum: mt.meets[0]?.title || mt.decs[0]?.title || '최근 7일 동안 없음', body: <MeetBody T={T} /> });

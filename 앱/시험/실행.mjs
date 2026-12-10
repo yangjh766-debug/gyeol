@@ -31,6 +31,8 @@ if (ok) {
   console.log('\n=== 입력다듬기.mjs ==='); if (!run('node', [join(here, '입력다듬기.mjs')])) ok = false;
   // 작업 기록 창구를 Claude Code에 등록하는 버튼: 흉내 낸 claude 명령으로 돌린다(진짜 Claude Code의 설정을 건드리지 않는다)
   console.log('\n=== 작업연결.mjs ==='); if (!run('node', [join(here, '작업연결.mjs')])) ok = false;
+  // 업무 연동(받은 요청 가져오기, 관련 자료 찾기): 흉내 낸 claude 명령으로 돌린다(실제 메일, 슬랙, 드라이브와 구독 사용량을 쓰지 않는다)
+  console.log('\n=== 업무연동.mjs ==='); if (!run('node', [join(here, '업무연동.mjs')])) ok = false;
 }
 spawnSync('node', [join(app, '도구', '문구검토.mjs')], { stdio: 'inherit' }); // 코덱스가 검토하지 않은 화면 문구가 있으면 알려 준다
 console.log(ok ? '\n전체 시험 통과' : '\n실패한 시험이 있습니다');

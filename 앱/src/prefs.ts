@@ -22,7 +22,7 @@ export interface Settings {
   nav?: { hidden?: string[]; order?: string[]; groups?: string[]; shown?: string[] }; // 메뉴에서 숨긴 종류, 종류의 순서, 묶음의 순서, 기본으로 메뉴에 내놓지 않는 종류(OFF_MENU) 가운데 사용자가 메뉴에 꺼낸 것
   lenses?: Record<string, Lens[]>;       // 종류마다 저장한 보기(필터, 정렬, 그룹에 이름을 붙인 것)
   goal?: Goal | null;                    // 시뮬레이션에서 저장한 이번 달 지출 목표. 그 달의 예산으로 쓴다
-  connect?: { calendar?: boolean; mail?: boolean; photos?: boolean; calendarWrite?: boolean; sms?: Partial<SmsSet>; notes?: Partial<NotesSet>; reminders?: Partial<RemindSet>; docs?: Partial<DocsSet> }; // docs: 이 맥의 폴더에 있는 문서를 파일 기록으로 넣을지와 폴더 목록(2026-12-01, 아래 docsOf). 기본은 꺼짐. sms: 카드 승인 문자를 가계부로 가져올지와 번호 목록(2026-12-01), notes: 메모 앱의 지정 폴더를 끌어올지와 폴더 이름. 아래 smsOf와 notesOf가 읽는다. 둘 다 기본은 꺼짐. 일기 초안과 돌아보기에 달력과 메일을 재료로 쓸지, 하루 일정표와 캘린더 화면에 달력 일정을 가져올지(달력), 이 맥의 사진 앱에서 사진을 가져올지(photos), 기록을 구글 캘린더로 보낼지(calendarWrite, 2026-12-01. 달력 읽기와 따로). 모두 기본은 꺼짐
+  connect?: { calendar?: boolean; mail?: boolean; workMail?: boolean; slack?: boolean; kakao?: boolean; drive?: boolean; photos?: boolean; calendarWrite?: boolean; sms?: Partial<SmsSet>; notes?: Partial<NotesSet>; reminders?: Partial<RemindSet>; docs?: Partial<DocsSet> }; // docs: 이 맥의 폴더에 있는 문서를 파일 기록으로 넣을지와 폴더 목록(2026-12-01, 아래 docsOf). 기본은 꺼짐. sms: 카드 승인 문자를 가계부로 가져올지와 번호 목록(2026-12-01), notes: 메모 앱의 지정 폴더를 끌어올지와 폴더 이름. 아래 smsOf와 notesOf가 읽는다. 둘 다 기본은 꺼짐. 일기 초안과 돌아보기에 달력과 메일을 재료로 쓸지, 하루 일정표와 캘린더 화면에 달력 일정을 가져올지(달력), 이 맥의 사진 앱에서 사진을 가져올지(photos), 기록을 구글 캘린더로 보낼지(calendarWrite, 2026-12-01. 달력 읽기와 따로). 모두 기본은 꺼짐
   focus?: { hours?: number };            // 오늘의 핵심 3가지: 하루 근무 시간(여유 시간을 계산할 때 쓴다)
   work?: { waitDays?: number };          // 업무 공간: 회신을 며칠 넘게 기다리면 오늘 화면에서 위로 올리고 인사이트에 낼지(기본 3일)
   rules?: Partial<Rule>[];               // 말로 만든 자동화 규칙. 읽을 때는 rules.ts의 rulesOf를 거친다(기본 제공 규칙인 회의 정리는 켠 값과 켠 때만 적는다)
@@ -99,7 +99,7 @@ export interface Prefs {
   quiz: { level: string; types: string[] };
   cook: { serves: number; avoid: string; days: number[] };
   diaryLen: string; monthStart: number; backupKeep: number; hidden: string[]; order: string[]; groups: string[]; shown: string[];
-  lenses: Record<string, Lens[]>; connect: { calendar: boolean; mail: boolean; photos: boolean; calendarWrite: boolean; sms: SmsSet; notes: NotesSet; reminders: RemindSet; docs: DocsSet };
+  lenses: Record<string, Lens[]>; connect: { calendar: boolean; mail: boolean; workMail: boolean; slack: boolean; kakao: boolean; drive: boolean; photos: boolean; calendarWrite: boolean; sms: SmsSet; notes: NotesSet; reminders: RemindSet; docs: DocsSet };
   revisit: { perm: boolean; quiz: boolean; limit: number };
   alias: Record<string, string>;
   routines: Routine[]; fixed: FixedCost[]; spendRules: SpendRule[]; backup: { photos: boolean; icloud: boolean };
@@ -121,7 +121,7 @@ export function prefsOf(s: Partial<Settings> | null | undefined): Prefs {
     monthStart: Math.max(1, Math.min(28, Math.round(Number(s?.monthStart) || 1))),
     backupKeep: Math.max(1, Math.min(365, Math.round(Number(s?.backupKeep) || 14))),
     hidden: s?.nav?.hidden || [], order: s?.nav?.order || [], groups: groupOrder(s?.nav?.groups), shown: Array.isArray(s?.nav?.shown) ? s!.nav!.shown!.filter(x => typeof x === 'string') : [],
-    lenses: s?.lenses && typeof s.lenses === 'object' ? s.lenses : {}, connect: { calendar: s?.connect?.calendar === true, mail: s?.connect?.mail === true, photos: s?.connect?.photos === true, calendarWrite: s?.connect?.calendarWrite === true, sms: smsOf(s?.connect?.sms), notes: notesOf(s?.connect?.notes), reminders: remindOf(s?.connect?.reminders), docs: docsOf(s?.connect?.docs) },
+    lenses: s?.lenses && typeof s.lenses === 'object' ? s.lenses : {}, connect: { calendar: s?.connect?.calendar === true, mail: s?.connect?.mail === true, workMail: s?.connect?.workMail === true, slack: s?.connect?.slack === true, kakao: s?.connect?.kakao === true, drive: s?.connect?.drive === true, photos: s?.connect?.photos === true, calendarWrite: s?.connect?.calendarWrite === true, sms: smsOf(s?.connect?.sms), notes: notesOf(s?.connect?.notes), reminders: remindOf(s?.connect?.reminders), docs: docsOf(s?.connect?.docs) },
     revisit: { perm: s?.revisit?.perm !== false, quiz: s?.revisit?.quiz !== false, limit: Math.max(1, Math.min(30, Math.round(Number(s?.revisit?.limit) || 5))) },
     alias: aliasOf(s?.alias),
     routines: routinesOf(s?.routines), fixed: fixedOf(s?.fixed), spendRules: spendRulesOf(s?.spendRules), backup: { photos: s?.backup?.photos === true, icloud: s?.backup?.icloud === true },

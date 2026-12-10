@@ -42,6 +42,7 @@ import { FavStar } from './FavViews';
 import { SendButton } from './GcalViews';
 import { DocBox } from './DocViews';
 import { WorkBox } from './WorkLogViews';
+import { RefsBox } from './InboundViews';
 import { sendable } from './calendar';
 // 비어 있으면 접어 두는 지식 종류의 공통 속성
 const KNOW_FOLD = ['type', 'by', 'status', 'prio', 'gist'];
@@ -202,6 +203,7 @@ export function Sheet() {
       {rec.kind === 'meeting' ? <MeetingBox rec={rec} before={flush} /> : null}
       {rec.kind === 'wtask' ? <WaitBox rec={rec} /> : null}
       {rec.kind === 'wproject' ? <ProjectBox rec={rec} before={flush} /> : null}
+      <RefsBox rec={rec} />
       {rec.kind === 'wpack' ? <PackBox rec={rec} /> : null}
       {rec.kind === 'trip' ? <TripBox rec={rec} before={flush} /> : null}
       <DocBox rec={rec} />

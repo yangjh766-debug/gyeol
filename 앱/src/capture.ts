@@ -1,4 +1,5 @@
 // 빠른 입력 해석. 지금은 규칙으로 알아듣고, 클로드를 붙이면 이 자리를 클로드가 맡는다.
+import { callDraft, looksLikeCall } from './calls';
 import { Kind, Prop, PropType, Rec, WORKS, josa } from './model';
 import { foodProps, parseAmount, parseIngredients } from './cook';
 import { inboxDraft, looksLikeDiary } from './inbox';
@@ -18,6 +19,8 @@ export interface Draft { kind: string; title: string; body: string; props: Recor
 // holidays: 반복 할 일의 평일과 휴일 미루기에 쓰는 휴일
 export function parseCapture(raw: string, recs: Rec[], today: string, o: { inbox?: boolean; work?: boolean; projects?: string[]; holidays?: Set<string> } = {}): Draft | null {
   let t = raw.trim(); if (!t) return null;
+  // 통화(2026-12-10): "통화: 김가나, 견적서 수정본을 금요일까지 받기로 함"이나 에이닷에서 공유한 통화 요약 글은 회의록에 통화 기록으로 넣는다(calls.ts)
+  if (looksLikeCall(raw)) return callDraft(raw, today);
   // "회신 대기: 감사 자료 요청, A회계법인": 회신을 기다리는 업무. 쉼표 뒤의 말은 기다리는 상대이고, 프로젝트 이름과 같으면 프로젝트로 넣는다. 요청한 날은 오늘이다
   const wm = o.work ? t.match(/^회신\s*대기\s*[:：]\s*/) : null;
   if (wm) {
@@ -139,6 +142,7 @@ function clipDraft(url: string, title: string, comment: string, today: string): 
   return { kind: 'clip', title: (title || host + (type === '영상' ? '에서 가져온 영상' : '에서 가져온 글')).slice(0, 120), body: comment, props: { src: url, ...(type ? { type } : {}), date: today, tags: [] }, note: '주소를 스크랩에 저장합니다' };
 }
 export function shortDraft(i: ShortIn, recs: Rec[], today: string, o: { inbox?: boolean; work?: boolean; projects?: string[]; holidays?: Set<string> } = {}): Draft {
+  if (looksLikeCall(i.text)) return callDraft(i.text, today); // 공유로 받은 통화 요약은 줄을 그대로 두고 회의록으로
   const text = i.text.replace(/\s*\n\s*/g, ' ').trim();
   // 주소를 따로 보냈으면(사파리의 공유) 스크랩. 함께 보낸 글은 본문에 둔다
   if (i.url) { const rest = text.replace(i.url, ' ').replace(/\s+/g, ' ').trim(); return clipDraft(i.url, i.title || rest, rest, today); }

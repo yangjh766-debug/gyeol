@@ -7,6 +7,7 @@ import { CardSms, parseCardSms, RawSms, sameNum } from './cardsms';
 import { RawNote } from './notesdb';
 import { CatRule, catFor, ruleFor, sameShop, shopCats, shopMemo, shopNorm, spendKey } from './cardfile';
 import { Draft, SAID_KINDS, shortDraft, shortKey } from './capture';
+import { callDraft, looksLikeCall } from './calls';
 import { inboxDraft, looksLikeDiary } from './inbox';
 import type { SmsSender } from './prefs';
 
@@ -107,6 +108,8 @@ export function notePlan(notes: RawNote[], recs: Rec[], gone: Rec[], o: DraftOpt
     const lines = n.text.split('\n').map(l => l.trim()).filter(Boolean); if (!lines.length) continue;
     const have = mem.get(n.id), day = dayOf(n.mod, tz), before = add.length;
     if (o.quiet && o.now - n.mod < o.quiet) { c.waiting++; continue; }
+    // 통화 요약(에이닷에서 공유한 글): 줄마다 나누지 않고 글 하나를 회의록으로 넣는다
+    if (looksLikeCall(n.text)) { if (have) c.known++; else add.push({ note: n.id, line: DOC, draft: callDraft(n.text, day) }); continue; }
     const drafts = lines.map(l => shortDraft({ text: l, url: '', title: '' }, recs, day, o));
     if (lines.every(l => l.length <= NOTE_LINE_MAX) && (lines.length === 1 || drafts.every(clear))) {
       if (have?.has(DOC)) { c.known++; continue; }

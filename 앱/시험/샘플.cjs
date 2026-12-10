@@ -401,7 +401,7 @@ const page = () => `<!doctype html><html><head><meta charset="utf-8"><meta name=
         await nav('insights'); const ar = await texts('.in .in-a'); if (!ar.includes('핵심 3가지') || !ar.includes('제텔카스텐')) bad('인사이트에 새 발견이 없습니다 ' + ar.join()); }
       // 11. 하루 일정표와 넓어진 연결 지도
       { // 오늘 화면의 핵심 3가지 카드: 핵심 일 두 개와 달력 일정 예시 세 개가 블록으로 보이고, 지금 시각의 선이 있다
-        await nav('today'); const fc = '.draft[data-card="focus"]', blk = t => `${fc} .tt-b[data-id]`, slotOf = t => p.evaluate(([fc, t]) => [...document.querySelectorAll(`${fc} .tt-b[data-id]`)].find(e => e.querySelector('b').textContent === t)?.querySelector('small').textContent.split(',')[0] || '', [fc, t]);
+        await nav('today'); const fc = '.draft[data-card="focus"]', blk = t => `${fc} .tt-b[data-id]`, slotOf = t => p.evaluate(([fc, t]) => [...document.querySelectorAll(`${fc} .tt-b[data-id]`)].find(e => e.querySelector('b').textContent === t)?.querySelector('small').textContent.match(/\d{2}:\d{2}~\d{2}:\d{2}/)?.[0] || '', [fc, t]);
         const cnt = await p.evaluate(fc => [document.querySelectorAll(`${fc} .tt-b[data-id]`).length, document.querySelectorAll(`${fc} .tt-b.cal:not(.evr)`).length, document.querySelectorAll(`${fc} .tt-now`).length, document.querySelectorAll(`${fc} .tt-act`).length, document.querySelectorAll(`${fc} .tt-b.evr`).length], fc);
         if (cnt[0] !== 2 || cnt[1] !== 3 || cnt[2] !== 1 || cnt[3] < 2 || cnt[4] !== 1) bad('일정표의 블록, 달력 일정, 지금 시각 선, 실제 시간 띠, 일정 기록 블록이 다릅니다 ' + cnt.join()); // 일정 기록(지어낸 저녁 약속)도 옮길 수 없는 블록으로 보인다
         if (!/달력 일정의 예시/.test(await p.evaluate(fc => document.querySelector(`${fc} .fx-p`)?.textContent || '', fc))) bad('일정표에 샘플 안내가 없습니다');
@@ -834,12 +834,12 @@ const page = () => `<!doctype html><html><head><meta charset="utf-8"><meta name=
           await undoT(); if ((await texts(`${fc} .tt-b.rtg b`)).includes('저녁 정리')) bad('루틴 놓기를 실행 취소해도 남아 있습니다'); }
         // 가계부: 고정 지출과 카드 내역 가져오기
         await nav('k/money'); await view('달마다'); await W(400);
-        // 남은 건수는 날짜에 따라 다르다: 샘플 지출의 날짜가 오늘 기준이라 달이 바뀐 지 며칠 지나면 구독료 같은 지출이 이번 달에 들어와 짝이 하나 더 맞는다(2026-12-06에 3건이 아닌 2건이었다)
-        const fs0 = await p.evaluate(() => document.querySelector('.fix-sum')?.textContent || ''), left0 = Number((fs0.match(/4건 중 (\d)건 남음/) || [])[1]); if (!(left0 === 2 || left0 === 3)) bad('고정 지출 요약이 다릅니다 ' + fs0);
+        // 남은 건수는 날짜에 따라 다르다: 샘플 지출의 날짜가 오늘 기준이라 달이 바뀐 지 며칠 지나면 구독료 같은 지출이 이번 달에 들어와 짝이 하나 더 맞는다(2026-12-06에 3건이 아닌 2건, 2026-12-10에는 1건이었다)
+        const fs0 = await p.evaluate(() => document.querySelector('.fix-sum')?.textContent || ''), left0 = Number((fs0.match(/4건 중 (\d)건 남음/) || [])[1]); if (!(left0 >= 1 && left0 <= 3)) bad('고정 지출 요약이 다릅니다 ' + fs0);
         await p.evaluate(() => document.querySelector('.fixb')?.scrollIntoView({ block: 'center' })); await shot('실행_고정지출');
         const m0 = await count();
         await p.evaluate(() => { [...document.querySelectorAll('.fixr .btn')].find(e => e.textContent.includes('지출로 기록'))?.click(); }); await W(400); // 아직 나가지 않은 첫 줄(어느 줄이 남는지는 날짜에 따라 다르다)
-        if (!new RegExp(`4건 중 ${left0 - 1}건 남음`).test(await p.evaluate(() => document.querySelector('.fix-sum')?.textContent || '')) || (await count()) !== m0 + 1) bad('지출로 기록해도 고정 지출이 나간 것으로 바뀌지 않습니다');
+        if (!new RegExp(left0 > 1 ? `4건 중 ${left0 - 1}건 남음` : '4건 모두 지출 완료').test(await p.evaluate(() => document.querySelector('.fix-sum')?.textContent || '')) || (await count()) !== m0 + 1) bad('지출로 기록해도 고정 지출이 나간 것으로 바뀌지 않습니다');
         await undoT(); if ((await count()) !== m0) bad('지출로 기록을 실행 취소해도 지출이 남아 있습니다');
         const csv = require('child_process').execFileSync('iconv', ['-f', 'UTF-8', '-t', 'EUC-KR'], { input: '가나카드 이용내역\n이용일자,가맹점명,이용금액,취소여부\n2026.11.20,빵집 오월,"8,400",\n2026.11.21,온라인 서점,"21,000",\n2026.11.22,온라인 서점,"-21,000",취소\n2026.11.23,적립 포인트,0,\n' });
         await click('.lmore .btn', '카드 내역 가져오기'); await p.setInputFiles('.cimp input[type=file]', { name: '카드.csv', mimeType: 'text/csv', buffer: csv }); await W(600);
