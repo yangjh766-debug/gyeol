@@ -4,14 +4,16 @@
 // 샘플 버전은 사진 앱에 닿지 않으므로 그려 넣는 예시 그림으로 화면만 보여 준다.
 import { KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { fmt, Rec, today, wday } from './model';
-import { addRec, patchRec, S, showToast, useV } from './store';
+import { addRec, batchEdit, patchRec, S, showToast, useV } from './store';
+import { dayTitle, PICK_PER_DAY, pickDays, SHOTS, spread, tripDays, withShots } from './journal';
 import { prefsOf } from './prefs';
 import { authHeaders, getToken, useSync } from './sync';
 import { Ico, SAMPLE, setUI, tintHue, useUI } from './ui';
-import { appUuids, byDay, LibPhoto, localTime, notAdded, SPAN_MAX, withAdded } from './photos';
+import { ADD_MAX, appUuids, byDay, LibPhoto, localTime, notAdded, photoBlobId, SPAN_MAX, withAdded } from './photos';
 
 // 가져오기 창을 여는 대상. rec이 없고 newDiary가 있으면(오늘 화면에서 연 경우) 가져올 때 그날의 일기를 새로 만든다
-export interface PickTarget { rec: string | null; from: string; to: string; title: string; newDiary?: string }
+// spread: 여행일지에서 연 경우(여행 기록의 id). 고른 사진을 찍은 날짜에 따라 날마다의 일기로 나눠 붙인다. zone: 날짜를 가를 여행지의 시각(UTC보다 앞선 분)
+export interface PickTarget { rec: string | null; from: string; to: string; title: string; newDiary?: string; spread?: string; zone?: number }
 let opener: HTMLElement | null = null;
 export function openPicker(t: PickTarget) { opener = document.activeElement as HTMLElement | null; setUI({ pick: t }); }
 export function closePicker() { setUI({ pick: null }); if (opener?.isConnected) opener.focus({ preventScroll: true }); opener = null; }
@@ -36,13 +38,13 @@ function sampleList(from: string, to: string): LibPhoto[] {
 
 /* ---------- 목록 받기 ---------- */
 const cache = new Map<string, { at: number; data: DayResult }>(), subs = new Set<() => void>();
-export async function loadDay(from: string, to: string, fresh = false): Promise<DayResult> {
-  const key = from + '|' + to, c = cache.get(key);
+export async function loadDay(from: string, to: string, fresh = false, zone?: number): Promise<DayResult> {
+  const zz = zone ?? tz(), key = from + '|' + to + (zone == null ? '' : '|' + zone), c = cache.get(key);
   if (!fresh && c && Date.now() - c.at < 3 * 60000) return c.data;
   let data: DayResult;
   if (SAMPLE) { const list = sampleList(from, to); data = { list, total: list.length, more: false }; }
   else try {
-    const r = await fetch(`/api/photos/day?from=${from}&to=${to}&tz=${tz()}`, { headers: authHeaders() }), j: any = await r.json().catch(() => ({}));
+    const r = await fetch(`/api/photos/day?from=${from}&to=${to}&tz=${zz}`, { headers: authHeaders() }), j: any = await r.json().catch(() => ({}));
     data = r.ok ? { list: Array.isArray(j.list) ? j.list : [], total: Number(j.total) || 0, more: !!j.more } : { error: String(j.error || '사진 목록을 불러오지 못했습니다'), denied: !!j.denied, off: !!j.off, down: !!j.down, old: !!j.old };
   } catch { data = { error: '서버에 연결하지 못했습니다. 결 앱이 켜져 있는지 확인해 주세요.', down: true }; }
   cache.set(key, { at: Date.now(), data }); subs.forEach(f => f()); return data;
@@ -83,26 +85,44 @@ const MSG: Record<string, string> = { off: '설정의 기록에서 사진 앱 �
 export function PhotoPick() {
   useV();
   const t = useUI().pick, [res, setRes] = useState<DayResult | null>(null), [sel, setSel] = useState<Set<string>>(new Set()), [busy, setBusy] = useState(false), box = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (!t) return; setRes(null); setSel(new Set()); loadDay(t.from, t.to, true).then(setRes); }, [t?.from, t?.to, t?.rec]);
+  useEffect(() => { if (!t) return; setRes(null); setSel(new Set()); loadDay(t.from, t.to, true, t.zone).then(setRes); }, [t?.from, t?.to, t?.rec, t?.zone]);
   useEffect(() => { box.current?.focus({ preventScroll: true }); }, [t?.rec, t?.from]);
   if (!t) return null;
-  const rec = t.rec ? S.recs.get(t.rec) : undefined, have = appUuids(rec?.photos), z = tz();
+  const rec = t.rec ? S.recs.get(t.rec) : undefined, z = t.zone ?? tz(), trip = t.spread ? S.recs.get(t.spread) : undefined, dates = trip ? tripDays(trip) : [];
+  // 여행일지에서 열었으면 여행 기록과 그 기간의 일기에 이미 붙은 사진을 모두 뺀다
+  const diaryOf = (day: string) => [...S.recs.values()].filter(x => x.kind === 'diary' && !x.deleted && x.props.date === day).sort((a, b) => a.createdAt - b.createdAt)[0];
+  const have = trip ? new Set([...appUuids(trip.photos), ...dates.flatMap(d => [...appUuids(diaryOf(d)?.photos)])]) : appUuids(rec?.photos);
   const list = res && 'list' in res ? res.list : [], free = list.filter(p => !have.has(p.id)), all = free.length > 0 && free.every(p => sel.has(p.id));
   const flip = (id: string) => setSel(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const range = t.from === t.to ? `${fmt(t.from)} ${wday(t.from)}요일` : `${fmt(t.from)}부터 ${fmt(t.to)}까지`;
   const add = async () => {
     if (!sel.size || busy) return;
+    // 여행일지: 찍은 날짜에 따라 날마다의 일기로 나눠 붙인다(일기가 없는 날은 새로 만든다). 실행 취소 한 번으로 모두 되돌린다
+    const toDays = (added: string[]) => { const ok = new Set(added), by = spread(list.filter(p => ok.has(p.id)), dates, z); let made = 0;
+      batchEdit(() => { for (const [day, ps] of by) { let d = diaryOf(day); if (!d) { d = addRec('diary', { title: dayTitle(trip!, dates.indexOf(day) + 1), props: { date: day } }, { undo: false }); made++; }
+        const photos = withAdded(d.photos, ps.map(p => p.id)), meta = Object.fromEntries(ps.map(p => [photoBlobId(p.id), { at: p.at, ...(p.video ? { v: 1 as const } : {}) }]));
+        patchRec(d.id, { photos, props: { [SHOTS]: withShots(d, photos, meta) } }, { undo: false }); } });
+      return { days: by.size, made }; };
+    if (SAMPLE && trip) { const r = toDays(list.filter(p => sel.has(p.id)).map(p => p.id)); showToast(`예시 사진 ${sel.size}장을 ${r.days}일의 일기에 나눠 넣었습니다. 샘플에서는 실제 사진을 가져오지 않습니다.`, true); closePicker(); return; }
     if (SAMPLE) { showToast('샘플 버전에서는 사진 앱에서 사진을 가져올 수 없습니다. 맥에서 결 앱을 켜면 선택한 사진이 기록에 추가됩니다.'); return; }
     setBusy(true);
     try {
       const target = t.rec ? S.recs.get(t.rec) : undefined, ids = list.filter(p => sel.has(p.id)).map(p => p.id);
-      const r = await fetch('/api/photos/add', { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, have: target?.photos || [] }) }), j: any = await r.json().catch(() => ({}));
-      const added: string[] = Array.isArray(j.added) ? j.added : [];
-      if (added.length) {
+      // 한 번에 가져오는 장수에 한도가 있어(photos.ts의 ADD_MAX) 많이 골랐으면 나눠서 보낸다. 가운데서 실패하면 그때까지 가져온 것만 붙인다
+      const added: string[] = [], j: any = { failed: 0 }; let r: Response = new Response(null, { status: 200 });
+      for (let k = 0; k < ids.length; k += ADD_MAX) {
+        r = await fetch('/api/photos/add', { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: ids.slice(k, k + ADD_MAX), have: trip ? [...have].map(photoBlobId) : target?.photos || [] }) });
+        const x: any = await r.json().catch(() => ({})); if (Array.isArray(x.added)) added.push(...x.added); j.failed += Number(x.failed) || 0;
+        if (!r.ok) { Object.assign(j, { error: x.error, denied: x.denied, down: x.down, old: x.old }); break; }
+      }
+      if (added.length && trip) { const x = toDays(added); showToast(`사진 ${added.length}장을 ${x.days}일의 일기에 나눠 넣었습니다${x.made ? `. 일기 ${x.made}편을 새로 만들었습니다` : ''}${j.failed ? `. ${j.failed}장은 미리보기가 없어 가져오지 못했습니다` : ''}`, true); closePicker(); }
+      else if (added.length) {
         // 오늘 화면에서 열었고 그사이 오늘 일기가 생겼으면 그 일기에, 없으면 새로 만들어 붙인다
         const day = t.newDiary, now = target || (day ? [...S.recs.values()].find(x => x.kind === 'diary' && !x.deleted && x.props.date === day) : undefined);
         const into = now || addRec('diary', { title: `${fmt(day!)} ${wday(day!)}요일`, props: { date: day } }, { undo: false });
-        patchRec(into.id, { photos: withAdded(S.recs.get(into.id)?.photos, added) }, { undo: true });
+        // 찍은 때를 함께 적어 둔다(여행 기록에 붙인 사진을 여행일지가 날짜별로 놓는다)
+        const cur = S.recs.get(into.id), photos = withAdded(cur?.photos, added), meta = Object.fromEntries(list.filter(p => added.includes(p.id)).map(p => [photoBlobId(p.id), { at: p.at, ...(p.video ? { v: 1 as const } : {}) }]));
+        patchRec(into.id, { photos, props: { [SHOTS]: withShots(cur, photos, meta) } }, { undo: true });
         showToast(`사진 ${added.length}장을 추가했습니다${j.failed ? `. ${j.failed}장은 미리보기가 없어 가져오지 못했습니다` : ''}`, true);
         closePicker(); if (!target) setUI({ open: into.id }, true);
       } else if (!r.ok) { setRes({ error: String(j.error || '사진을 가져오지 못했습니다'), denied: !!j.denied, down: !!j.down, old: !!j.old }); }
@@ -135,14 +155,15 @@ export function PhotoPick() {
       {SAMPLE ? <p className="pim-msg">샘플 버전에서는 사진 앱에 연결하지 않습니다. 아래 그림은 화면을 보여 주기 위한 예시입니다.</p> : null}
       <div className="pim-b">
         {!res ? <p className="pim-msg">사진 앱에서 목록을 불러오는 중입니다.</p>
-          : err ? <div className="pim-msg" role="alert"><b>{err.denied ? '사진 보관함을 열 수 없습니다' : err.off ? '사진 앱 연결이 꺼져 있습니다' : '사진을 가져오지 못했습니다'}</b><span>{err.off ? MSG.off : err.error}</span>{err.off ? <button className="btn sm" onClick={() => { closePicker(); location.hash = 'settings'; }}>설정 열기</button> : <button className="btn sm" onClick={() => { setRes(null); loadDay(t.from, t.to, true).then(setRes); }}>다시 시도</button>}</div>
+          : err ? <div className="pim-msg" role="alert"><b>{err.denied ? '사진 보관함을 열 수 없습니다' : err.off ? '사진 앱 연결이 꺼져 있습니다' : '사진을 가져오지 못했습니다'}</b><span>{err.off ? MSG.off : err.error}</span>{err.off ? <button className="btn sm" onClick={() => { closePicker(); location.hash = 'settings'; }}>설정 열기</button> : <button className="btn sm" onClick={() => { setRes(null); loadDay(t.from, t.to, true, t.zone).then(setRes); }}>다시 시도</button>}</div>
           : !list.length ? <p className="pim-msg">{t.from === t.to ? '이날' : '이 기간에'} 찍은 사진이 없습니다.</p>
           : days.map(([d, ps]) => <section key={d}>{many ? <div className="pim-d">{fmt(d)} {wday(d)}요일<span>{ps.length}장</span></div> : null}<div className="pim-g">{ps.map(tile)}</div></section>)}
         {res && 'more' in res && res.more ? <p className="pim-msg">사진이 많아 앞의 {list.length}장만 표시했습니다. 기간을 나눠 가져와 주세요.</p> : null}
       </div>
       <div className="pim-f">
         <button className="btn sm q" disabled={!free.length} onClick={() => setSel(all ? new Set() : new Set(free.map(p => p.id)))}>{all ? '선택 해제' : '전체 선택'}</button>
-        <span className="note-ex">{have.size && list.some(p => have.has(p.id)) ? `이미 추가한 사진 ${list.filter(p => have.has(p.id)).length}장은 제외합니다` : sel.size ? `${sel.size}장 선택` : '추가할 사진을 선택해 주세요'}</span>
+        {many && free.length > PICK_PER_DAY ? <button className="btn sm q" title="이어 찍은 비슷한 사진은 한 장만, 즐겨찾기를 먼저 고르고 화면을 찍은 그림은 뺍니다" onClick={() => setSel(new Set(pickDays(free.filter(p => !p.shot), z, PICK_PER_DAY)))}>날마다 {PICK_PER_DAY}장씩 선택</button> : null}
+        <span className="note-ex">{have.size && list.some(p => have.has(p.id)) ? `이미 추가한 사진 ${list.filter(p => have.has(p.id)).length}장은 제외합니다` : sel.size ? `${sel.size}장 선택${list.some(p => p.video && sel.has(p.id)) ? ', 영상은 미리보기 그림만 가져옵니다' : ''}` : '추가할 사진을 선택해 주세요'}</span>
         <button className="btn p" disabled={!sel.size || busy} onClick={add}>{busy ? '가져오는 중' : sel.size ? `${sel.size}장 추가` : '추가'}</button>
       </div>
     </div>

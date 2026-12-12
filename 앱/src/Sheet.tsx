@@ -43,6 +43,7 @@ import { SendButton } from './GcalViews';
 import { DocBox } from './DocViews';
 import { WorkBox } from './WorkLogViews';
 import { RefsBox } from './InboundViews';
+import { JournalButton } from './JournalViews';
 import { sendable } from './calendar';
 // 비어 있으면 접어 두는 지식 종류의 공통 속성
 const KNOW_FOLD = ['type', 'by', 'status', 'prio', 'gist'];
@@ -214,6 +215,7 @@ export function Sheet() {
       <RecTables rec={rec} before={flush} />
       <div className="btns"><button className="btn" onClick={() => file.current?.click()} disabled={busy}><Ico k="photo" />{busy ? '붙이는 중' : cover ? (rec.photos.length ? '표지 변경' : '표지 추가') : '사진 추가'}</button>
         <input ref={file} type="file" accept="image/*" multiple={!cover} hidden onChange={e => addFiles(e.target.files)} />
+        <JournalButton rec={rec} before={flush} />
         <PickButton rec={rec} before={flush} />
         {cover && !rec.photos.length ? <AutoCover rec={rec} /> : null}
         {cover && rec.photos.length ? <button className="btn" onClick={() => patchRec(rec.id, { photos: rec.photos.slice(1) }, { undo: true })}>표지 삭제</button> : null}

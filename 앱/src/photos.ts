@@ -10,7 +10,8 @@ export const FULL_MAX = 8 * 1024 * 1024, THUMB_MAX = 2 * 1024 * 1024; // 미리�
 export const PHOTO_PREFIX = 'pa-';      // 사진 앱에서 가져온 사진의 저장소 id 머리. 뒤에 사진 앱의 uuid를 그대로 붙여 같은 사진을 알아본다
 
 // 목록의 한 장. at은 찍은 때(유닉스 밀리초), loc은 위도와 경도(없으면 null)
-export interface LibPhoto { id: string; at: number; video: boolean; loc: [number, number] | null; fav: boolean; w: number; h: number }
+// shot: 화면을 찍은 그림(보관함의 종류 값 10). 여행일지의 대표 사진 자동 선택에서 뺀다(2026-12-12)
+export interface LibPhoto { id: string; at: number; video: boolean; loc: [number, number] | null; fav: boolean; w: number; h: number; shot?: boolean }
 
 const UUID = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/;
 // 사진 앱의 uuid인지 검사하고 대문자로 맞춘다. 맞지 않으면 null
@@ -40,7 +41,7 @@ const SHOWN = 'COALESCE(ZHIDDEN, 0) = 0 AND COALESCE(ZTRASHEDSTATE, 0) = 0 AND C
 export function dayQuery(r: { a: number; b: number }, limit = DAY_MAX): string {
   const a = Math.floor(Number(r.a)), b = Math.ceil(Number(r.b)), n = Math.max(1, Math.min(DAY_MAX, Math.floor(Number(limit)) || DAY_MAX));
   if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) throw new Error('기간이 맞지 않습니다');
-  return `SELECT ZUUID AS u, ZDATECREATED AS t, ZKIND AS k, ZLATITUDE AS la, ZLONGITUDE AS lo, ZFAVORITE AS f, ZWIDTH AS w, ZHEIGHT AS h, ZDIRECTORY AS d, COUNT(*) OVER () AS n FROM ZASSET WHERE ZDATECREATED >= ${a} AND ZDATECREATED < ${b} AND ${SHOWN} ORDER BY ZDATECREATED, ZUUID LIMIT ${n};`;
+  return `SELECT ZUUID AS u, ZDATECREATED AS t, ZKIND AS k, ZLATITUDE AS la, ZLONGITUDE AS lo, ZFAVORITE AS f, ZWIDTH AS w, ZHEIGHT AS h, ZDIRECTORY AS d, ZKINDSUBTYPE AS s, COUNT(*) OVER () AS n FROM ZASSET WHERE ZDATECREATED >= ${a} AND ZDATECREATED < ${b} AND ${SHOWN} ORDER BY ZDATECREATED, ZUUID LIMIT ${n};`;
 }
 // 미리보기 하나를 찾을 때: uuid로 폴더를 찾는다. 숨긴 사진과 지운 사진은 찾지 않는다
 export function fileQuery(uuid: string): string {
@@ -54,7 +55,7 @@ export function rowsToPhotos(rows: unknown): { list: LibPhoto[]; total: number }
   for (const r of Array.isArray(rows) ? rows as any[] : []) {
     const id = cleanUuid(r?.u), t = Number(r?.t); if (!id || !Number.isFinite(t)) continue;
     const la = Number(r.la), lo = Number(r.lo), has = Number.isFinite(la) && Number.isFinite(lo) && la >= -90 && la <= 90 && lo > -180 && lo <= 180 && !(la === 0 && lo === 0);
-    list.push({ id, at: Math.round((t + APPLE_EPOCH) * 1000), video: Number(r.k) === 1, loc: has ? [Math.round(la * 1e5) / 1e5, Math.round(lo * 1e5) / 1e5] : null, fav: Number(r.f) === 1, w: Math.max(0, Math.round(Number(r.w) || 0)), h: Math.max(0, Math.round(Number(r.h) || 0)) });
+    list.push({ id, at: Math.round((t + APPLE_EPOCH) * 1000), video: Number(r.k) === 1, loc: has ? [Math.round(la * 1e5) / 1e5, Math.round(lo * 1e5) / 1e5] : null, fav: Number(r.f) === 1, w: Math.max(0, Math.round(Number(r.w) || 0)), h: Math.max(0, Math.round(Number(r.h) || 0)), ...(Number(r.s) === 10 ? { shot: true } : {}) });
     total = Math.max(total, Number(r.n) || 0);
   }
   return { list, total: Math.max(total, list.length) };

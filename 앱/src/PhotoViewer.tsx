@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePhoto } from './store';
 import { Ico } from './ui';
+import { isVideoId } from './journal';
+import { videoUrl } from './video';
 
 export function Shot({ id, onOpen, onRemove }: { id: string; onOpen: () => void; onRemove: () => void }) {
-  const url = usePhoto(id, 'full');
-  return <div className="shot"><button type="button" className="shot-b" aria-label="사진 크게 보기" onClick={onOpen}>{url ? <img src={url} alt="사진" draggable={false} /> : <span className="shot-w" />}</button>
+  const url = usePhoto(id, 'full'), vid = isVideoId(id);
+  return <div className="shot" {...(vid ? { 'data-video': '' } : {})}><button type="button" className="shot-b" aria-label={vid ? '영상 보기' : '사진 크게 보기'} onClick={onOpen}>{url ? <img src={url} alt={vid ? '영상' : '사진'} draggable={false} /> : <span className="shot-w" />}{vid ? <i className="vplay" aria-hidden="true" /> : null}</button>
     <button className="x" aria-label="사진 삭제" onClick={onRemove}><Ico k="x" /></button></div>;
 }
 
@@ -26,9 +28,9 @@ export function PhotoViewer({ ids, at, onClose }: { ids: string[]; at: number; o
   };
   return createPortal(<div className="phv" role="dialog" aria-label="사진 크게 보기" aria-modal="true">
     <div ref={box} className="phv-b" {...(big ? { 'data-big': '' } : {})} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      {url ? <img src={url} alt="사진" draggable={false} onClick={toggle} /> : null}</div>
+      {isVideoId(ids[i]) ? (videoUrl(ids[i]) ? <video key={ids[i]} src={videoUrl(ids[i])!} poster={url || undefined} controls autoPlay playsInline /> : <p className="phv-no">샘플에서는 새로 올린 영상만 볼 수 있습니다.</p>) : url ? <img src={url} alt="사진" draggable={false} onClick={toggle} /> : null}</div>
     <div className="phv-t">{ids.length > 1 ? <span className="phv-n">{i + 1} / {ids.length}</span> : null}
-      <button type="button" className="phv-k" onClick={() => setBig(!big)}>{big ? '화면에 맞춤' : '원래 크기'}</button>
+      {isVideoId(ids[i]) ? null : <button type="button" className="phv-k" onClick={() => setBig(!big)}>{big ? '화면에 맞춤' : '원래 크기'}</button>}
       <button type="button" className="phv-k rnd" aria-label="닫기" onClick={onClose}><Ico k="x" /></button></div>
     {ids.length > 1 ? <><button type="button" className="phv-a" data-d="l" aria-label="이전 사진" onClick={() => go(-1)}><Ico k="left" /></button><button type="button" className="phv-a" data-d="r" aria-label="다음 사진" onClick={() => go(1)}><Ico k="right" /></button></> : null}
   </div>, document.body);

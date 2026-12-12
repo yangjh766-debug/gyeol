@@ -1471,6 +1471,61 @@ p.pim-msg{display:block}
 .tt-gi[data-done] .o b{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--line)}
 .fix-er .cin{min-width:0;width:100%;min-height:34px;padding:6px 10px;border-radius:10px;background:var(--card)} .fix-er .cin.num{text-align:right;font-variant-numeric:tabular-nums} .fix-er .tool{background:var(--card)}
 
+/* ---------- 여행일지(2026-12-12): 여행 기록 하나와 그 기간의 일기를 한 편으로. 표지, 숫자 줄, 날짜별 쪽(사진 한 장 크게와 줄 채우기, 글, 일정과 지출) ---------- */
+.jn{max-width:880px;margin:0 auto;padding:0 0 96px}
+.jn-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.jn-bt{flex:1;min-width:0;font-weight:600;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:calc(14px*var(--fz))}
+.jn-cover{position:relative;border-radius:22px;overflow:hidden;background:var(--surface-2);padding:34px 30px 30px}
+.jn-cover[data-photo]{aspect-ratio:16/9;padding:0;display:flex;align-items:flex-end;min-height:260px}
+.jn-cover>img,.jn-cover>.jn-fake{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.jn-cover[data-photo]::after{content:"";position:absolute;inset:40% 0 0;background:linear-gradient(180deg,transparent,rgba(0,0,0,.62));pointer-events:none}
+.jn-ct{position:relative;z-index:1}
+.jn-cover[data-photo] .jn-ct{padding:26px 30px;color:#fff;width:100%}
+.jn-eb{font-size:calc(13px*var(--fz));font-weight:600;letter-spacing:.06em;color:var(--accent);margin:0 0 8px}
+.jn-cover[data-photo] .jn-eb{color:#fff;opacity:.9}
+.jn-ct h1{font-family:var(--serif);font-size:calc(40px*var(--fz));line-height:1.12;letter-spacing:-.03em;margin:0 0 10px;font-weight:700}
+.jn-when{margin:0;font-size:calc(14.5px*var(--fz));color:var(--ink-2)} .jn-cover[data-photo] .jn-when{color:#fff;opacity:.92}
+.jn-stats{display:flex;flex-wrap:wrap;gap:14px 0;margin:22px 4px 6px}
+.jn-stats>span{display:flex;flex-direction:column;gap:5px;min-width:104px;padding:0 20px;border-left:1px solid var(--line);font-size:calc(12.5px*var(--fz));color:var(--ink-3)}
+.jn-stats>span:first-child{border-left:0;padding-left:0}
+.jn-stats b{font-size:calc(24px*var(--fz));font-weight:700;color:var(--ink);letter-spacing:-.02em;font-variant-numeric:tabular-nums} .jn-stats b i{font-style:normal;font-size:.55em;font-weight:600;margin-left:2px;color:var(--ink-2)}
+.jn-top{margin:20px 0 6px;align-items:center} .jn-top .note-ex{flex:1;min-width:200px}
+.jn-intro{margin:22px 4px 0;padding-left:16px;border-left:3px solid var(--line)}
+.jn-d{margin-top:44px}
+.jn-dh{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line-2)}
+.jn-n{font-size:calc(12.5px*var(--fz));font-weight:700;letter-spacing:.08em;color:var(--accent)}
+.jn-dh h3{font-family:var(--serif);font-size:calc(23px*var(--fz));letter-spacing:-.02em;margin:0;font-weight:700;flex:1;min-width:180px}
+.jn-pl{display:flex;flex-wrap:wrap;gap:6px 12px;width:100%;font-size:calc(13px*var(--fz));color:var(--ink-2)} .jn-pl span{display:inline-flex;align-items:center;gap:4px} .jn-pl svg{width:14px;height:14px}
+.jn-w{display:flex;flex-wrap:wrap;gap:4px}
+.jn-wb{padding:3px 10px;border-radius:999px;font-size:calc(12px*var(--fz));color:var(--ink-3);transition:background .15s,color .15s}
+.jn-wb:hover{background:var(--surface-2);color:var(--ink)} .jn-wb[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.jn-shots{display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
+.jn-row{display:grid;gap:6px} .jn-row[data-n="2"]{grid-template-columns:1fr 1fr} .jn-row[data-n="3"]{grid-template-columns:repeat(3,1fr)} .jn-row[data-n="4"]{grid-template-columns:repeat(4,1fr)}
+.jn-t{position:relative;display:block;overflow:hidden;border-radius:12px;background:var(--surface-2);aspect-ratio:4/3;cursor:zoom-in}
+.jn-row[data-n="1"] .jn-t{aspect-ratio:16/10} .jn-row[data-n="3"] .jn-t,.jn-row[data-n="4"] .jn-t{aspect-ratio:1}
+.jn-t img,.jn-t .jn-fake{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;transition:transform .35s var(--ease)}
+.jn-t:hover img{transform:scale(1.025)}
+.jn-fake{background:radial-gradient(circle at 72% 28%,var(--surface) 0 7%,transparent 7.6%),linear-gradient(180deg,transparent 62%,oklch(var(--tint-solid) var(--h)) 62.4%),linear-gradient(180deg,oklch(var(--tint-bg) var(--h)),oklch(var(--tint-solid) calc(var(--h) + 40)))}
+.jn-tm{position:absolute;left:8px;bottom:7px;padding:1px 7px;border-radius:999px;background:var(--scrim);color:var(--on-photo);font-size:calc(11px*var(--fz));font-variant-numeric:tabular-nums}
+.jn-more{align-self:flex-start;margin-top:4px}
+.vplay{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:var(--scrim);border:1.5px solid var(--on-photo);pointer-events:none}
+.vplay::after{content:"";position:absolute;left:18px;top:13px;border-style:solid;border-width:9px 0 9px 14px;border-color:transparent transparent transparent var(--on-photo)}
+.shot[data-video] .shot-b{position:relative}
+.phv-b video{display:block;max-width:100%;max-height:100%;border-radius:6px;background:#000} .phv-no{color:#fff;opacity:.85}
+.jn-text{display:block;width:100%;text-align:left;border-radius:12px;padding:6px 8px;margin:0 -8px;cursor:text;transition:background .15s} .jn-text:hover{background:var(--surface-2)}
+.jn-p{font-size:calc(16px*var(--fz));line-height:1.85;color:var(--ink)} .jn-p p{margin:0} .jn-p .jn-gap{display:block;height:.9em}
+.jn-p h4{font-family:var(--serif);font-size:calc(17px*var(--fz));margin:.5em 0 .2em;font-weight:700} .jn-p h4[data-l="h3"]{font-family:inherit;font-size:calc(13px*var(--fz));letter-spacing:.04em;color:var(--ink-3);font-weight:600}
+.jn-p blockquote{margin:.3em 0;padding-left:14px;border-left:3px solid var(--line);color:var(--ink-2)} .jn-p hr{border:0;border-top:1px solid var(--line-2);margin:1em 0}
+.jn-li{display:flex;gap:8px} .jn-li>span{flex:none;color:var(--ink-3)}
+.jn-empty{padding:16px 18px;border-radius:14px;background:var(--surface-2)} .jn-empty p{margin:0 0 10px;font-size:calc(13.5px*var(--fz));color:var(--ink-3)}
+.jn-q{display:flex;flex-wrap:wrap;gap:6px} .jn-q .tool{background:var(--surface)}
+.jn-facts{display:flex;flex-direction:column;gap:2px;margin-top:14px}
+.jn-f{display:flex;align-items:baseline;gap:8px;padding:5px 0;text-align:left;font-size:calc(13.5px*var(--fz));color:var(--ink-2);flex-wrap:wrap}
+.jn-f svg{width:15px;height:15px;flex:none;align-self:center;color:var(--ink-3)} .jn-f b{font-weight:600;color:var(--ink)} .jn-f small{color:var(--ink-3);font-size:calc(12.5px*var(--fz))}
+.jn-act{margin-top:14px} .jn-act .btn svg{width:15px;height:15px}
+.jn-cats{display:flex;flex-wrap:wrap;gap:10px 22px;font-size:calc(14px*var(--fz));color:var(--ink-2)} .jn-cats span{display:inline-flex;gap:8px;align-items:baseline} .jn-cats b{color:var(--ink);font-weight:600} .jn-cats small{color:var(--ink-3)}
+.jn-none{padding:40px 20px;text-align:center;color:var(--ink-3)} .jn-none .btn{margin-top:12px}
+
 /* ---------- 아이패드와 아이폰 ---------- */
 @media (max-width:620px){ .pop.lac{max-height:min(280px,40vh,40dvh)} .lac-o{min-height:40px} }
 @media (max-width:820px){
@@ -2152,3 +2207,6 @@ p.pim-msg{display:block}
 .ib-c{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .ib-p{cursor:pointer} .ib-p>input{margin-top:4px;flex:none}
 .ibox .trow:first-of-type{border-top:0} .ibox .btns{margin-top:10px} .ibox .note-ex{padding:6px 0 0}
+/* 여행일지: 좁은 화면 */
+@media (max-width:820px){.jn{padding:0 16px 120px} .jn-bt{display:none} .jn-bar{justify-content:space-between} .jn-cover{border-radius:16px;padding:24px 20px} .jn-cover[data-photo]{aspect-ratio:4/3;min-height:220px} .jn-cover[data-photo] .jn-ct{padding:18px 20px} .jn-ct h1{font-size:calc(29px*var(--fz))}
+  .jn-stats>span{min-width:44%;padding:0 0 0 14px} .jn-stats>span:nth-child(odd){border-left:0;padding-left:0} .jn-d{margin-top:34px} .jn-dh h3{font-size:calc(20px*var(--fz))} .jn-row[data-n="4"]{grid-template-columns:1fr 1fr} .jn-act .btn{flex:1 1 44%;justify-content:center}}

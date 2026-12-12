@@ -1,4 +1,5 @@
 // 앱의 틀: 옆 막대, 본문, 아래 탭 막대, 그리고 위에 뜨는 창들
+import { TripJournal } from './JournalViews';
 import { useEffect, useRef } from 'react';
 import { allRecs, hideToast, recsOf, S, redo, undo, useToast, useV } from './store';
 import { syncedOnce, useSync } from './sync';
@@ -63,7 +64,7 @@ export function App() {
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
   }, []);
   if (!S.ready) return <div className="boot"><Mark />결</div>;
-  const page = route === 'today' ? <Today /> : route === 'settings' ? <Settings /> : route === 'menu' ? <Menu /> : route === 'tags' ? <Tags /> : route === 'para' ? <ParaPage /> : route === 'people' ? <PeoplePage /> : route === 'ontology' ? <OntologyPage /> : route === 'insights' ? <Insights /> : route === 'search' ? <SearchPage /> : route === 'tables' ? <TablesPage /> : route === 'calendar' ? <CalendarPage /> : route === 'todos' ? <AllTodo /> : route === 'works' ? <KindPage id="works" key="works" /> : route === 'know' ? <KindPage id="know" key="know" /> : route.startsWith('k/') ? <KindPage id={route.slice(2)} key={route} /> : <Today />;
+  const page = route === 'today' ? <Today /> : route === 'settings' ? <Settings /> : route === 'menu' ? <Menu /> : route === 'tags' ? <Tags /> : route === 'para' ? <ParaPage /> : route === 'people' ? <PeoplePage /> : route === 'ontology' ? <OntologyPage /> : route === 'insights' ? <Insights /> : route === 'search' ? <SearchPage /> : route === 'tables' ? <TablesPage /> : route === 'calendar' ? <CalendarPage /> : route === 'todos' ? <AllTodo /> : route === 'works' ? <KindPage id="works" key="works" /> : route === 'know' ? <KindPage id="know" key="know" /> : route.startsWith('journal/') ? <TripJournal id={route.slice(8)} key={route} /> : route.startsWith('k/') ? <KindPage id={route.slice(2)} key={route} /> : <Today />;
   // 지식 표는 PARA 화면과 함께 PARA 메뉴로 들어간다(옆 막대에 메뉴를 늘리지 않는다)
   const nb = (r: string, icon: string, name: string, n?: number) => <button key={r} onClick={() => go(r)} {...(route === r || (r === 'para' && route === 'know') ? { 'aria-current': 'page' as const } : {})}><Ico k={icon} />{name}{n ? <span className="n">{n}</span> : null}</button>;
   // 아래 탭 막대: 오늘과 더보기 사이의 세 칸은 메뉴에 켜 둔 종류에서 고른다

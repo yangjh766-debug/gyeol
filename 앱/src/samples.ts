@@ -11,6 +11,14 @@ import type { RawNote } from './notesdb';
 import type { InItem } from './inbound';
 
 type In = RecInput & { kind: string; id?: string };
+// 여행일지 예시(제주 3박 4일)가 며칠 전인지, 그리고 샘플 판만 붙이는 예시 사진(실제 그림이 없는 id와 찍은 때. 여행일지가 그려 넣은 그림으로 보여 준다)
+const TRIP_AGO = 38;
+export function sampleTripShots(T = today()): { title: string; shots: [string, { at: number; v?: 1 }][] }[] {
+  const day = (i: number) => addDays(T, -(TRIP_AGO - i)), jshot = (i: number, n: number, h: number, m: number, v = false): [string, { at: number; v?: 1 }] => [`pa-5A3B${i}C${n}D-11E${n}-4F${i}2-8A${n}B-C0FFEE00${i}${n}A1`, { at: new Date(`${day(i)}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`).getTime(), ...(v ? { v: 1 as const } : {}) }];
+  return [{ title: '제주 1일차', shots: [jshot(0, 1, 11, 40), jshot(0, 2, 13, 5), jshot(0, 3, 15, 20), jshot(0, 4, 17, 48, true), jshot(0, 5, 17, 55), jshot(0, 6, 19, 30)] },
+    { title: '제주 2일차', shots: [jshot(1, 1, 10, 15), jshot(1, 2, 12, 30), jshot(1, 3, 16, 10)] },
+    { title: '제주 3일차', shots: [jshot(2, 1, 6, 50), jshot(2, 2, 7, 5), jshot(2, 3, 9, 40), jshot(2, 4, 12, 20), jshot(2, 5, 14, 0, true), jshot(2, 6, 15, 30), jshot(2, 7, 18, 10)] }];
+}
 // 날짜(YYYY-MM-DD)의 다음 주 수요일(한 주는 월요일부터)
 const nextWed = (day: string) => { const w = parseD(day).getDay(); return addDays(day, 7 - ((w + 6) % 7) + 2); };
 export function sampleRecs(): In[] {
@@ -91,9 +99,20 @@ export function sampleRecs(): In[] {
   );
   const trip = (title: string, place: string, country: string, from: number, days: number, people: string[], rating: number, amount: number, tags: string[], body: string): In => ({ kind: 'trip', title, body, props: { place, country, date: d(from), end: d(from - days), people, rating, amount, tags } });
   list.push(
-    trip('제주 3박 4일', '제주', '대한민국', 38, 3, ['민준', '서연'], 4.5, 620000, ['바다', '휴식'], '애월에서 이틀, 성산에서 하루. 비가 온 둘째 날에는 카페에서 책을 읽었다.'),
+    trip('제주 3박 4일', '제주', '대한민국', TRIP_AGO, 3, ['민준', '서연'], 4.5, 620000, ['바다', '휴식'], '애월에서 이틀, 성산에서 하루. 비가 온 둘째 날에는 카페에서 책을 읽었다.'),
     trip('도쿄 주말 여행', '도쿄', '일본', 130, 2, [], 4, 780000, ['도시', '전시'], '시모키타자와의 레코드 가게와 국립신미술관.'),
     trip('강릉 당일치기', '강릉', '대한민국', 210, 0, ['서연', '하윤'], 3.5, 95000, ['바다'], '아침 기차로 가서 저녁 기차로 돌아왔다.'),
+    // 여행일지의 예(2026-12-12): 제주 여행의 날마다의 일기와 일정(지출은 아래의 여행 지출 예시를 함께 쓴다). 사진은 여기에 넣지 않는다:
+    // 예시 기록은 실제 앱에도 넣을 수 있어서, 없는 사진을 가리키면 빈 칸이 생기고 사진 포함 백업이 어긋난다. 샘플 판만 처음 열 때 예시 사진 id를 붙인다(sampleTripShots, main.tsx)
+    ...(() => { const day = (i: number) => d(TRIP_AGO - i);
+      const entry = (i: number, title: string, body: string, weather: string | null): In => ({ kind: 'diary', title, body, props: { date: day(i), people: i === 0 ? ['민준', '서연'] : [], tags: ['여행'], weather } });
+      const ev = (i: number, slot: string, title: string, place: string): In => ({ kind: 'event', title, props: { date: day(i), slot, place, people: [], tags: [] } });
+      return [
+        entry(0, '제주 1일차', '공항에서 차를 받아 곧장 애월로 갔다. 바람이 세서 모자를 손에 들고 걸었다.\n\n### 오늘 가장 기억에 남는 순간\n해가 지기 전에 숙소 옥상에 올라가 본 바다. 셋이 말없이 한참 서 있었다.\n\n저녁은 흑돼지. 민준이 굽는 것을 맡았다.', '바람'),
+        entry(1, '제주 2일차', '아침부터 비가 왔다. 오름에 가려던 계획을 접고 카페에서 책을 읽었다.\n\n- 창가 자리에서 세 시간\n- 오후에는 비가 그쳐 해안 도로를 조금 걸었다', '비'),
+        entry(2, '제주 3일차', '', '맑음'),
+        ev(0, '11:30~12:00', '렌터카 받기', '제주공항'), ev(0, '18:30~20:00', '흑돼지 저녁', '애월'), ev(2, '06:30~08:00', '성산 일출봉', '성산'), ev(3, '13:00~14:00', '렌터카 반납', '제주공항'),
+      ]; })(),
     // 일정(event): 이번 주와 다음 주의 약속과 예약(개인)과 미팅(업무 공간, space: work). 모두 지어낸 것이다
     ...([[0, '18:30~19:30', '지어낸 저녁 약속', '동네 식당', ['지호'], 'home'], [-2, '15:00~16:00', '미용실 예약', '지어낸 미용실', [], 'home'], [-5, null, '지어낸 가족 모임', null, [], 'home'], [-9, '19:00~21:00', '지어낸 동창 모임', '지어낸 술집', ['하윤', '도윤'], 'home'],
       [-1, '14:00~15:00', '지어낸 거래처 미팅', '3층 회의실', ['이 팀장'], 'work'], [-3, '10:00~11:00', '분기 예산 검토', '대회의실', [], 'work'], [-8, '16:00~17:00', '외부감사 착수 회의', null, ['김 이사'], 'work']] as [number, string | null, string, string | null, string[], 'home' | 'work'][])

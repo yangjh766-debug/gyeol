@@ -27,7 +27,8 @@ async function once() {
       const i = k.indexOf(':'), type = k.slice(0, i) as DocType, id = k.slice(i + 1);
       if (type === 'blob') {
         const b = await db.get<any>('blobs', id);
-        if (b) for (const size of ['full', 'thumb']) { const r = await fetch(`/api/blob/${id}/${size}`, { method: 'PUT', headers: { ...headers(), 'Content-Type': 'image/jpeg' }, body: b[size] }); if (!r.ok) throw new Error('사진 올리기 ' + r.status); }
+        // 영상(id가 v-)은 올릴 때 서버에 바로 넣었다. 여기서는 미리보기 그림만 올린다(큰 것을 올리면 영상을 그림으로 덮어쓴다)
+        if (b) for (const size of id.startsWith('v-') ? ['thumb'] : ['full', 'thumb']) { const r = await fetch(`/api/blob/${id}/${size}`, { method: 'PUT', headers: { ...headers(), 'Content-Type': 'image/jpeg' }, body: b[size] }); if (!r.ok) throw new Error('사진 올리기 ' + r.status); }
         sent.push([k, dirtyGen(k)]); continue;
       }
       const doc = type === 'rec' ? S.recs.get(id) : type === 'kind' ? S.kinds.get(id) : S.settings;
@@ -57,7 +58,7 @@ async function once() {
 // 사진 한 장을 지금 바로 서버에 올린다. 사진을 붙여 클로드에게 요청할 때, 요청보다 사진이 먼저 서버에 가 있도록 쓴다(평소에는 동기화 때 올라간다)
 export async function uploadBlob(id: string): Promise<void> {
   const b = await db.get<any>('blobs', id); if (!b) throw new Error('사진을 찾지 못했습니다. 다시 골라 주세요.');
-  for (const size of ['full', 'thumb']) { const r = await fetch(`/api/blob/${id}/${size}`, { method: 'PUT', headers: { ...headers(), 'Content-Type': 'image/jpeg' }, body: b[size] }); if (!r.ok) throw new Error('사진을 서버에 올리지 못했습니다. 잠시 후 다시 시도해 주세요.'); }
+  for (const size of id.startsWith('v-') ? ['thumb'] : ['full', 'thumb']) { const r = await fetch(`/api/blob/${id}/${size}`, { method: 'PUT', headers: { ...headers(), 'Content-Type': 'image/jpeg' }, body: b[size] }); if (!r.ok) throw new Error('사진을 서버에 올리지 못했습니다. 잠시 후 다시 시도해 주세요.'); }
 }
 function schedule(ms = 900) { if (status === 'off' || status === 'locked') return; clearTimeout(timer); timer = setTimeout(once, ms); }
 export const syncNow = () => once();
@@ -72,6 +73,8 @@ export async function start() {
   set('ok');
   setDirtyHook(() => schedule());
   setBlobFetcher(async id => {
+    // 영상은 미리보기 그림만 받는다(영상 파일은 틀 때 서버에서 이어 받는다. video.ts)
+    if (id.startsWith('v-')) { const t = await fetch(`/api/blob/${id}/thumb`, { headers: headers() }); if (!t.ok) return null; const b = await t.blob(); return { full: b, thumb: b }; }
     const [f, t] = await Promise.all(['full', 'thumb'].map(s => fetch(`/api/blob/${id}/${s}`, { headers: headers() })));
     return f.ok && t.ok ? { full: await f.blob(), thumb: await t.blob() } : null;
   });
